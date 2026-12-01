@@ -1,0 +1,6 @@
+[wokwi]
+version = 1
+firmware = 'Debug/RFID_Attendance_F103.elf'
+elf = 'Debug/RFID_Attendance_F103.elf'
+rfc2217ServerPort = 4000
+gdbServerPort = 3333
