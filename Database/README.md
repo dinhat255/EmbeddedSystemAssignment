@@ -1,6 +1,6 @@
 # Data in this project
 
-`uid.csv` contains the preserved Wokwi test card (`11 22 33 44`, `Nhat`) and
+`uid.csv` contains the preserved Wokwi test card (`11 22 33 44`, `Nguyen Minh Nhat`) and
 eight fictitious demo users. The daily CSV files dated January through October
 2026 are generated demo attendance, except `22-10-2026.csv`, which preserves a
 Wokwi test scan. Do not treat demo rows as real attendance.

@@ -53,7 +53,7 @@ COMMUNICATION PROTOCOL:
                 Types:
                     For Read:
                         ERR: User not found
-                        {USER_INFO}: Found user inormaion (e.g. "Nhat-1")
+                        {USER_INFO}: Found user inormaion (e.g. "Nguyen Minh Nhat-2319001")
                             
                     For Save: 
                         ERR: Saving failed
@@ -62,7 +62,7 @@ COMMUNICATION PROTOCOL:
         Examples: 
             "H|STM32PY" (Auth code to keep serial connectino)
             
-            "R|Nhat-1" (UID information response)
+            "R|Nguyen Minh Nhat-2319001" (UID information response)
             "R|ERR" (UID not found)
             
             "S|ERR" Saving failed

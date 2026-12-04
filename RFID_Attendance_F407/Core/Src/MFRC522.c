@@ -119,7 +119,9 @@ static void reader_crc_a(const uint8_t *data, uint8_t length, uint8_t out[2])
 	uint8_t div_irq;
 	uint8_t polls = 0;
 
-	reg_update(REG_DIV_IRQ, 0, DIV_IRQ_CRC);
+	/* Interrupt flags are cleared by writing one with Set2 (bit 7) clear. */
+	reg_put(REG_DIV_IRQ, DIV_IRQ_CRC);
+	reg_put(REG_COMMAND, CMD_IDLE);
 	reg_update(REG_FIFO_LEVEL, FIFO_LEVEL_FLUSH, 0);
 	fifo_load(data, length);
 	reg_put(REG_COMMAND, CMD_CALC_CRC);
@@ -207,6 +209,9 @@ static MFRC522_Status_t card_read_uid(uint8_t *frame)
 	frame[1] = PICC_NVB_NO_UID;
 	result = reader_transceive(frame, 2, frame, &bits);
 	if (result == MI_OK) {
+		if (bits != MFRC522_UID_FRAME_LEN * 8U || frame[0] == 0x88U) {
+			return MI_ERR; /* unsupported cascade UID, or incomplete frame */
+		}
 		uint8_t bcc = frame[0] ^ frame[1] ^ frame[2] ^ frame[3];
 		if (bcc != frame[4]) {
 			result = MI_ERR;
@@ -241,15 +246,36 @@ void MFRC522_Init(void)
 	reg_put(REG_TX_ASK, TX_ASK_FORCE_100);
 	reg_put(REG_MODE, MODE_CRC_PRESET_6363);
 
-	/* Turn the antenna drivers on only if both are currently off. */
-	if ((reg_get(REG_TX_CONTROL) & TX_CONTROL_TX1_TX2) == 0) {
-		reg_update(REG_TX_CONTROL, TX_CONTROL_TX1_TX2, 0);
-	}
+	/* Both antenna drivers must be enabled, including after a partial setup. */
+	reg_update(REG_TX_CONTROL, TX_CONTROL_TX1_TX2, 0);
 }
 
 uint8_t MFRC522_ReadVersion(void)
 {
 	return reg_get(REG_VERSION);
+}
+
+void MFRC522_Diagnose(MFRC522_Diagnostics *out)
+{
+	uint8_t saved = reg_get(REG_T_RELOAD_LO);
+	out->passed = 1U;
+	for (uint8_t i = 0; i < 8U; ++i) {
+		out->version[i] = MFRC522_ReadVersion();
+		if (out->version[i] == 0U || out->version[i] == 0xFFU ||
+				out->version[i] != out->version[0]) {
+			out->passed = 0U;
+		}
+	}
+	out->mode = reg_get(REG_MODE);
+	out->tx_control = reg_get(REG_TX_CONTROL);
+	reg_put(REG_T_RELOAD_LO, 0x55U);
+	out->readback_55 = reg_get(REG_T_RELOAD_LO);
+	reg_put(REG_T_RELOAD_LO, 0xAAU);
+	out->readback_aa = reg_get(REG_T_RELOAD_LO);
+	reg_put(REG_T_RELOAD_LO, saved);
+	if (out->readback_55 != 0x55U || out->readback_aa != 0xAAU) {
+		out->passed = 0U;
+	}
 }
 
 MFRC522_Status_t MFRC522_Check(uint8_t *id)

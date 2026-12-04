@@ -34,10 +34,11 @@ void lcd_send_data(char data) {
 }
 
 void lcd_clear(void) {
-	lcd_send_cmd(0x80);
-	for (int i = 0; i < 70; i++) {
-		lcd_send_data(' ');
-	}
+	/* HD44780 "clear display": blanks all 80 DDRAM cells, so it works for
+	 * 16x2 and 20x4 modules alike (writing 70 spaces left the end of line 4
+	 * of a 20x4 untouched). The command needs up to 1.52 ms. */
+	lcd_send_cmd(0x01);
+	HAL_Delay(2);
 }
 
 void lcd_put_cur(int row, int col) {
@@ -47,6 +48,12 @@ void lcd_put_cur(int row, int col) {
 		break;
 	case 1:
 		col |= 0xC0;
+		break;
+	case 2: /* 20x4 only: row 3 starts at DDRAM 0x14 */
+		col += 0x94;
+		break;
+	case 3: /* 20x4 only: row 4 starts at DDRAM 0x54 */
+		col += 0xD4;
 		break;
 	}
 

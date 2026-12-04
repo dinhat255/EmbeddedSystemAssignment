@@ -15,9 +15,12 @@ UID_FILE = DATABASE / "uid.csv"
 ATTENDANCE_DIR = DATABASE / "attendance_lists"
 DEMO_YEAR = 2026
 SEED = 2026
+# Vietnamese three-word names without diacritics (the LCD has no Vietnamese
+# glyphs), at most 16 characters so they fit one LCD line, and no '-' (the
+# firmware splits "name-id" at the first '-').
 DEMO_NAMES = (
-    "Minh Anh", "Quoc Bao", "Gia Han", "Duc Huy",
-    "Thao Linh", "Hoang Nam", "Phuong Nhi", "Tuan Kiet",
+    "Tran Minh Anh", "Le Quoc Bao", "Pham Gia Han", "Hoang Duc Huy",
+    "Vo Thao Linh", "Dang Hoang Nam", "Bui Phuong Nhi", "Do Tuan Kiet",
 )
 UID_FIELDS = ("card_uid", "user_name", "user_id")
 ATTENDANCE_FIELDS = (*UID_FIELDS, "last_log_date", "total_reads")
@@ -30,10 +33,20 @@ def read_users():
         return list(csv.DictReader(file))
 
 
+def new_student_id(rng, existing_ids):
+    """Return an unused student ID of the form 2319xxx."""
+    while True:
+        student_id = str(rng.randrange(2_319_000, 2_320_000))
+        if student_id not in existing_ids:
+            existing_ids.add(student_id)
+            return student_id
+
+
 def create_demo_users(rng):
     users = read_users()
     existing_names = {user["user_name"] for user in users}
     existing_uids = {user["card_uid"] for user in users}
+    existing_ids = {user["user_id"] for user in users}
     demo_users = []
 
     for name in DEMO_NAMES:
@@ -48,7 +61,7 @@ def create_demo_users(rng):
         user = {
             "card_uid": uid,
             "user_name": name,
-            "user_id": str(rng.randrange(100_000_000, 1_000_000_000)),
+            "user_id": new_student_id(rng, existing_ids),
         }
         users.append(user)
         demo_users.append(user)

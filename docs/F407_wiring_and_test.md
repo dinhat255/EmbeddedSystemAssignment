@@ -8,7 +8,7 @@ Hướng dẫn cho board **STM32F407G-DISC1** chạy firmware `RFID_Attendance_F
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | STM32F407G-DISC1 và cáp mini-USB     | Cáp cắm vào cổng ST-LINK: cấp nguồn, nạp code, debug                                                                                        |
 | Module RC522                         | **Chỉ dùng 3.3 V**                                                                                                                          |
-| LCD 1602 kèm mạch I2C PCF8574        | Code dùng địa chỉ 0x27 (viết 8 bit là `0x4E` trong `i2c-lcd.c`)                                                                             |
+| LCD 1602 hoặc 2004 kèm mạch I2C PCF8574 | Code dùng địa chỉ 0x27 (viết 8 bit là `0x4E` trong `i2c-lcd.c`)                                                                             |
 | Buzzer active TMB12A03 (3 V, 2 chân) | Cắm thẳng vào board. Tùy chọn thêm 1 điện trở 100 Ω                                                                                         |
 | Mạch USB–UART mức 3.3 V              | CP2102, CH340 hoặc FT232. Nối board với máy tính chạy `Serial-Server`. Hoặc dùng cáp USB→RS232 (DB9) kèm module HW-044 (MAX3232), xem mục 2 |
 | Dây cắm cái–cái                      |                                                                                                                                             |
@@ -54,7 +54,7 @@ Các ô có dấu `-` là chân không dùng, **để trống**.
 
 **Không cấp 5 V cho RC522.**
 
-### LCD 1602 I2C (4 dây, đều trên P2)
+### LCD I2C 1602 hoặc 2004 (4 dây, đều trên P2)
 
 | LCD | Chân P2 | Tên chân |
 | --- | ------- | -------- |
@@ -76,7 +76,7 @@ TMB12A03 là buzzer active **3 V**, có 2 chân. Chân **dài hơn**, hoặc ch�
 
 - Firmware đưa PD6 lên mức cao để kêu. Không cần sửa code.
 - **Không cấp 5 V cho buzzer này.**
-- Buzzer ăn khoảng 25–30 mA ở 3 V, sát giới hạn của một chân GPIO (khuyến nghị dưới 20 mA, tối đa tuyệt đối 25 mA). Với firmware này buzzer chỉ kêu từng tiếng ngắn (dài nhất khoảng 0,9 s) nên dùng được.
+- Buzzer ăn khoảng 25–30 mA ở 3 V, sát giới hạn của một chân GPIO (khuyến nghị dưới 20 mA, tối đa tuyệt đối 25 mA). Với firmware này buzzer chỉ kêu từng tiếng 180 ms (tiếng dài 0,6 s, cả chuỗi 3 tiếng khoảng 0,9 s) nên dùng được.
 - Muốn an toàn hơn, mắc thêm **điện trở 100 Ω** nối tiếp giữa P2-30 và chân + của buzzer. Tiếng sẽ nhỏ hơn một chút.
 
 **Tùy chọn, nếu muốn kêu to và không tải chân GPIO:** đệm qua một transistor NPN (S8050, 2N2222 hoặc BC547) cùng một điện trở 1 kΩ.
@@ -138,32 +138,62 @@ Máy tính ── cáp USB→RS232 ──(DB9)── HW-044 ──(4 dây TTL)�
 
 1. Mở `RFID_Attendance_F407` trong STM32CubeIDE. Chọn scheduler trong `Core/Inc/app_config.h` (`APP_USE_RTOS`), rồi build cấu hình **Debug**.
 2. Cắm mạch USB–UART vào máy tính. Xem số cổng COM trong Device Manager.
-3. Chạy server (PowerShell, tại thư mục gốc dự án):
+3. Chạy server (PowerShell, tại thư mục gốc dự án). Chỉ **lần đầu** mới cần tạo môi trường ảo:
 
    ```powershell
    cd Serial-Server
    python -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   $env:SERIAL_PORT = "COM5"      # đổi thành cổng của bạn
+   ```
+
+   Mỗi lần chạy, gõ ba lệnh sau trong **cùng một cửa sổ** PowerShell (biến `$env:` chỉ có hiệu lực trong cửa sổ đã đặt nó):
+
+   ```powershell
+   $env:SERIAL_PORT = "COM11"      # đổi thành cổng của bạn
    $env:SERIAL_BAUD = "115200"
    .\.venv\Scripts\python.exe -u main.py
    ```
 
-   Khi server in ra `Serial PORT: COM5` và `Heartbeat started` là đã sẵn sàng.
+   Khi server in ra `Serial PORT: COM11` và `Heartbeat started` là đã sẵn sàng. Nếu server cứ báo `retrying`, cổng COM đang bị chương trình khác giữ (server cũ chưa tắt, phần mềm serial monitor): tắt chương trình đó đi.
+
+4. Chạy server xong thì **bấm reset board**. Nếu board đã báo "Serial FAILED", nó không tự kết nối lại khi server chạy lên, phải reset.
 
 ## 4. Chạy và xem số đo (Live Expressions)
 
 1. Trong CubeIDE, bấm **Debug**, rồi bấm **Resume** (F8).
 2. Mở **Window > Show View > Live Expressions**. Thêm hai biến `g_app_report` và `g_sched_report`, rồi mở rộng để xem từng trường.
 3. Firmware cập nhật hai biến này **mỗi 5 giây**. Trường `g_app_report.window` tăng thêm 1 mỗi lần cập nhật. Live Expressions đọc RAM qua SWD trong lúc board đang chạy, nên không cần thêm chân hay dây nào.
+4. Để biết RC522 có trả lời qua SPI không, thêm hai biến sau. Firmware chỉ ghi chúng một lần lúc khởi động:
+
+   | Biến                    | Giá trị đúng       | Nếu sai                                                     |
+   | ----------------------- | ------------------ | ----------------------------------------------------------- |
+   | `g_rc522_version`       | `0x91` hoặc `0x92` | `0x00` hoặc `0xFF`: dây SPI, chân CS (PD7) hoặc nguồn 3.3 V sai |
+   | `g_rc522_diag.passed`   | `1`                | `0`: RC522 không ghi/đọc lại được thanh ghi, kiểm tra lại dây  |
+
+   Sau khi Serial OK, `g_app_report.rfid_poll.n` khoảng 50 trong mỗi cửa sổ 5 s (quét mỗi 100 ms).
 
 SWV (SWO) không dùng được với cách nối này, vì PB3 đang làm SCK cho RC522. `printf` trong firmware vẫn còn nhưng sẽ không hiện ra ở đâu cả.
 
+Quy ước âm báo của buzzer: **1 tiếng (180 ms) = thành công, 3 tiếng (180 ms, cách nhau 180 ms) = có vấn đề.** Riêng điểm danh thành công kêu **1 tiếng dài 600 ms** cho dễ nhận ra.
+
+| Sự kiện                                   | LCD                           | Buzzer   |
+| ----------------------------------------- | ----------------------------- | -------- |
+| Kết nối được server (nhận heartbeat)      | "RFID Mode: READ"             | 1 tiếng  |
+| Bấm B1 đổi chế độ READ/SAVE               | "RFID Mode: READ" / "SAVE"    | 1 tiếng  |
+| READ: thẻ đã đăng ký                      | Tên / MSSV                    | **1 tiếng dài** |
+| SAVE: lưu UID mới                         | "UID Saved: XX XX XX XX"      | 1 tiếng  |
+| READ: thẻ chưa đăng ký hoặc chưa điền tên | "Provided UID / Not found!"   | 3 tiếng  |
+| SAVE: UID đã có                           | "Provided UID / Already saved!" | 3 tiếng |
+| SAVE: server lưu thất bại                 | "Something went / wrong on Save!" | 3 tiếng |
+| Mất kết nối server                        | "Serial FAILED"               | 3 tiếng  |
+
+Chuỗi 3 tiếng luôn được kêu hết; nếu có sự kiện mới trong lúc đó, tiếng của sự kiện mới kêu ngay sau (cách 180 ms).
+
 Trình tự khởi động bình thường:
 
-1. LCD chạy chữ "RFID ATTENDANCE / Starting...", sau đó dừng 2 giây.
+1. LCD hiện từng chữ, căn giữa: "RFID ATTENDANCE" (dòng 1), "GROUP 25" (dòng 2), "Starting..." (dòng 4), sau đó dừng 2 giây.
 2. LCD hiện "Waiting for / Serial connect" kèm số đếm ngược 9 → 0, LED cam sáng.
-3. Khi nhận được heartbeat: LCD hiện "RFID Mode: READ / Put your card", LED xanh lá sáng, buzzer kêu 2 tiếng ngắn.
+3. Khi nhận được heartbeat: LCD hiện "RFID Mode: READ / Put your card", LED xanh lá sáng, buzzer kêu 1 tiếng.
 
 ## 5. Kiểm thử chấp nhận
 
@@ -171,17 +201,17 @@ Chạy lần lượt các bước. Đánh dấu kết quả cho từng bản bui
 
 | ID  | Thao tác                                      | Kết quả đúng                                                                                                             | RTOS | Superloop |
 | --- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---- | --------- |
-| T1  | Reset board, **không** chạy server            | Đếm ngược 9→0, sau 10 s LCD hiện "Serial FAILED / Press reset btn!", LED đỏ nhấp nháy khoảng 300 ms, buzzer kêu dài      | ☐    | ☐         |
+| T1  | Reset board, **không** chạy server            | Đếm ngược 9→0, sau 10 s LCD hiện "Serial FAILED / Press reset btn!", LED đỏ nhấp nháy khoảng 300 ms, buzzer kêu 3 tiếng   | ☐    | ☐         |
 | T2  | Chạy server rồi reset board                   | Vào chế độ READ (như mục 4), LED xanh lá                                                                                 | ☐    | ☐         |
-| T3  | Quẹt thẻ đã đăng ký trong `Database/uid.csv`  | LCD hiện tên ở dòng 1 và mã ở dòng 2 trong 3 s, kêu 1 tiếng ngắn. Server in `<- Received from STM32:  0 XX XX XX XX`     | ☐    | ☐         |
-| T4  | Quẹt thẻ chưa đăng ký                         | "Provided UID / Not found!", kêu 300 ms                                                                                  | ☐    | ☐         |
+| T3  | Quẹt thẻ đã đăng ký trong `Database/uid.csv`  | LCD hiện tên ở dòng 1 và mã ở dòng 2 trong 3 s, kêu 1 tiếng dài. Server in `<- Received from STM32:  0 XX XX XX XX`     | ☐    | ☐         |
+| T4  | Quẹt thẻ chưa đăng ký                         | "Provided UID / Not found!", kêu 3 tiếng                                                                                 | ☐    | ☐         |
 | T5  | Quẹt lại đúng thẻ vừa quẹt                    | Không có gì xảy ra, server không nhận thêm dòng nào (lọc thẻ trùng)                                                      | ☐    | ☐         |
 | T6  | Sau 3 s kể từ T3/T4                           | LCD tự quay về "RFID Mode: READ"                                                                                         | ☐    | ☐         |
 | T7  | Bấm nút B1                                    | "RFID Mode: SAVE", LED xanh dương, kêu 1 tiếng                                                                           | ☐    | ☐         |
 | T8  | Bấm B1 hai lần thật nhanh (dưới 0,2 s)        | Chỉ đổi chế độ một lần                                                                                                   | ☐    | ☐         |
-| T9  | Ở chế độ SAVE, quẹt thẻ mới                   | "UID Saved: XX XX XX XX", kêu 2 tiếng ngắn, `uid.csv` có thêm dòng mới                                                   | ☐    | ☐         |
-| T10 | Đổi sang READ rồi lại SAVE, quẹt lại thẻ ở T9 | "Provided UID / Already saved!"                                                                                          | ☐    | ☐         |
-| T11 | Đang ở READ thì tắt server (Ctrl+C)           | Sau khoảng 6 s hiện "Serial FAILED", LED đỏ nhấp nháy. Bật lại server thì board **không** tự kết nối lại, phải bấm reset | ☐    | ☐         |
+| T9  | Ở chế độ SAVE, quẹt thẻ mới                   | "UID Saved: XX XX XX XX", kêu 1 tiếng, `uid.csv` có thêm dòng mới                                                        | ☐    | ☐         |
+| T10 | Đổi sang READ rồi lại SAVE, quẹt lại thẻ ở T9 | "Provided UID / Already saved!", kêu 3 tiếng                                                                             | ☐    | ☐         |
+| T11 | Đang ở READ thì tắt server (Ctrl+C)           | Sau khoảng 6 s hiện "Serial FAILED", LED đỏ nhấp nháy, kêu 3 tiếng. Bật lại server thì board **không** tự kết nối lại, phải bấm reset | ☐    | ☐         |
 
 ## 6. Đo đạc để so sánh hai bản
 
@@ -211,8 +241,8 @@ Bảng tổng hợp cho báo cáo:
 
 | Chỉ số                                | Superloop     | FreeRTOS      |
 | ------------------------------------- | ------------- | ------------- |
-| Flash (text)                          | 29,212 B      | 39,432 B      |
-| RAM (data + bss)                      | 2,832 B       | 15,240 B      |
+| Flash (text)                          | 29,212 B      | 39,856 B      |
+| RAM (data + bss)                      | 2,832 B       | 15,584 B      |
 | CPU bận (%)                           |               |               |
 | `resp_lcd` avg / max (µs)             |               |               |
 | `card_uart` avg / max (µs)            |               |               |
@@ -225,8 +255,9 @@ Bảng tổng hợp cho báo cáo:
 
 | Hiện tượng                                      | Kiểm tra                                                                                                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Đứng ở "Waiting for Serial connect" rồi báo lỗi | Cổng COM, tốc độ 115200, TX/RX đã nối chéo, đã nối chung GND, server đã chạy trước khi đếm ngược hết                 |
-| Quẹt thẻ không phản ứng                         | RC522 cấp 3.3 V (P2-5), RST nối 3V (P2-6), 4 dây tín hiệu ở P2-25 đến P2-28 đúng thứ tự. Đưa thẻ sát đầu đọc         |
+| Đứng ở "Waiting for Serial connect" rồi báo lỗi | Cổng COM, tốc độ 115200, đã nối chung GND. Dây TX/RX: mạch USB–UART thì nối **chéo**, HW-044 thì nối **thẳng** (TXD→PA2, RXD→PA3). HW-044 còn dây VCC (VDD) và GND không. Cổng COM không bị chương trình khác giữ. Xong thì chạy server trước, rồi **bấm reset board**: đã báo lỗi thì board không tự kết nối lại |
+| Quẹt thẻ không phản ứng                         | Trước hết LCD phải đang ở "RFID Mode: READ/SAVE" (Serial OK), vì firmware chỉ quét thẻ khi Serial đã OK. LED đỏ trên RC522 sáng chỉ có nghĩa là có nguồn, chưa chắc SPI đúng: xem `g_rc522_version` và `g_rc522_diag.passed` (mục 4). Kiểm tra RC522 cấp 3.3 V (P2-5), RST nối 3V (P2-6), 4 dây tín hiệu ở P2-25 đến P2-28 đúng thứ tự. Đưa thẻ sát đầu đọc |
+| Quẹt lại cùng một thẻ không thấy gì             | Đúng thiết kế: board bỏ qua thẻ vừa gửi cho tới khi quẹt thẻ khác hoặc bấm B1. Ví dụ vừa điền tên vào `uid.csv`, muốn quẹt lại thẻ cũ thì bấm B1 hai lần trước |
 | LCD trắng hoặc toàn ô vuông                     | Chỉnh biến trở độ tương phản, kiểm tra địa chỉ I2C (0x27 hay 0x3F), VCC 5 V (P2-3)                                   |
 | Buzzer không kêu                                | Kiểm tra chiều chân: + (chân dài) nối P2-30 (PD6), − nối P2-49 (GND). Nếu dùng transistor, kiểm tra lại thứ tự C-B-E |
 | Live Expressions không cập nhật                 | Board phải đang chạy (Resume), chờ quá 5 s cho lần cập nhật đầu tiên                                                 |

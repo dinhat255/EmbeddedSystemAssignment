@@ -3,9 +3,16 @@
 #define MOCK_MAIN_H
 #include <stdint.h>
 typedef struct { uint32_t ODR; } GPIO_TypeDef;
-extern GPIO_TypeDef mock_gpiob, mock_gpiod;
+extern GPIO_TypeDef mock_gpioa, mock_gpiob, mock_gpiod;
+#define GPIOA (&mock_gpioa)
 #define GPIOB (&mock_gpiob)
 #define GPIOD (&mock_gpiod)
+#define GPIO_PIN_0  0x0001U
+#define GPIO_PIN_1  0x0002U
+#define GPIO_PIN_4  0x0010U
+#define GPIO_PIN_8  0x0100U
+#define GPIO_PIN_10 0x0400U
+#define GPIO_PIN_11 0x0800U
 #define GPIO_PIN_6  0x0040U
 #define GPIO_PIN_7  0x0080U
 #define GPIO_PIN_12 0x1000U

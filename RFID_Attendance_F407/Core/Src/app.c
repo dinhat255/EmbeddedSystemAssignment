@@ -148,9 +148,10 @@ static void handle_line(char *line, uint32_t t_us, uint32_t now_ms)
 			buzzer_play(BUZZ_SAVED, now_ms);
 		} else if (strcmp(msg, "DUP") == 0) {
 			printDuplicateSave();
-			buzzer_play(BUZZ_NOT_FOUND, now_ms);
+			buzzer_play(BUZZ_DUPLICATE, now_ms);
 		} else {
 			printSavingWentWrong();
+			buzzer_play(BUZZ_SERIAL_ERR, now_ms);
 		}
 		break;
 	default:
@@ -196,7 +197,7 @@ static void handle_button(uint32_t t_us, uint32_t now_ms)
 	leds_show(mode_led());
 	printRfidModeMessage(rfid_mode);
 	lcd_message_active = 0;
-	buzzer_play(BUZZ_BEEP, now_ms);
+	buzzer_play(BUZZ_BUTTON, now_ms);
 	trace_stat_add(&stat_button, t_us);
 }
 

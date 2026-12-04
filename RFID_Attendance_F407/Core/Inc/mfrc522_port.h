@@ -6,6 +6,18 @@
 #include "MFRC522.h"
 
 extern SPI_HandleTypeDef hspi1;
+extern volatile uint32_t g_rc522_spi_errors;
+extern volatile uint32_t g_rc522_spi_status;
+extern volatile uint32_t g_rc522_spi_hal_error;
+
+static void MFRC522_PortStatus(HAL_StatusTypeDef status)
+{
+	g_rc522_spi_status = (uint32_t)status;
+	if (status != HAL_OK) {
+		g_rc522_spi_errors++;
+		g_rc522_spi_hal_error = HAL_SPI_GetError(MFRC522_SPI);
+	}
+}
 
 #define MFRC522_CS_LOW()   HAL_GPIO_WritePin(MFRC522_CS_PORT, MFRC522_CS_PIN, GPIO_PIN_RESET)
 #define MFRC522_CS_HIGH()  HAL_GPIO_WritePin(MFRC522_CS_PORT, MFRC522_CS_PIN, GPIO_PIN_SET)
@@ -27,7 +39,7 @@ static void MFRC522_PortWrite(uint8_t addr, uint8_t value)
 {
 	uint8_t tx[2] = {(addr << 1) & 0x7E, value};
 	MFRC522_CS_LOW();
-	HAL_SPI_Transmit(MFRC522_SPI, tx, 2, HAL_MAX_DELAY);
+	MFRC522_PortStatus(HAL_SPI_Transmit(MFRC522_SPI, tx, 2, 20U));
 	MFRC522_CS_HIGH();
 }
 
@@ -36,7 +48,7 @@ static uint8_t MFRC522_PortRead(uint8_t addr)
 	uint8_t tx[2] = {((addr << 1) & 0x7E) | 0x80, MFRC522_SPI_FILL};
 	uint8_t rx[2] = {0};
 	MFRC522_CS_LOW();
-	HAL_SPI_TransmitReceive(MFRC522_SPI, tx, rx, 2, HAL_MAX_DELAY);
+	MFRC522_PortStatus(HAL_SPI_TransmitReceive(MFRC522_SPI, tx, rx, 2, 20U));
 	MFRC522_CS_HIGH();
 	return rx[1];
 }
