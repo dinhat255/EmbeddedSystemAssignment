@@ -82,7 +82,7 @@ def save_db(ser: serial.Serial, card_uid_str: str, lock=None):
 
 def read_db(ser: serial.Serial, card_uid_str: str, lock=None):
     fix_csv_if_broken()
-    attendance_lists_util.create_attendance_list()
+    al_path = attendance_lists_util.create_attendance_list()
 
     df = pd.read_csv(PATH_DB, sep=",", engine="python")
     df = df.dropna(how="all")
@@ -100,7 +100,7 @@ def read_db(ser: serial.Serial, card_uid_str: str, lock=None):
         if user_name and user_id:
             message_to_send = f"{user_name}-{user_id}"
             attendance_lists_util.update_attendance_list(
-                card_uid_str, user_name, user_id)
+                card_uid_str, user_name, user_id, al_path)
         else:
             message_to_send = "ERR"
     else:

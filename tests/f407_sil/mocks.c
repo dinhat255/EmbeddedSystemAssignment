@@ -13,7 +13,12 @@ void board_buzzer_frequency(uint16_t hz) { mock_buzzer_hz = hz; }
 UART_HandleTypeDef huart2;
 char uart_out[256];
 int uart_count;
-char screen[2][17];
+/* LCD size of the board under test (run_sil.py passes it): F407 20x4, F103 16x2. */
+#ifndef SIL_LCD_ROWS
+#define SIL_LCD_ROWS 2
+#define SIL_LCD_COLS 16
+#endif
+char screen[SIL_LCD_ROWS][SIL_LCD_COLS + 1];
 static int cur_r, cur_c;
 uint32_t fake_us;
 app_event_t posted;
@@ -31,10 +36,16 @@ HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *h, const uint8_t *d, uin
 { (void)h; (void)t; strncat(uart_out, (const char *)d, n); uart_count++; return HAL_OK; }
 void HAL_Delay(uint32_t ms) { (void)ms; }
 
-/* 16x2 LCD model: lcd_clear() blanks the screen and homes the cursor. */
-void lcd_clear(void) { memset(screen, ' ', sizeof screen); screen[0][16] = screen[1][16] = 0; cur_r = cur_c = 0; }
+/* LCD model: lcd_clear() blanks every row and homes the cursor; writes
+   outside the visible area are dropped. */
+void lcd_clear(void)
+{
+	memset(screen, ' ', sizeof screen);
+	for (int r = 0; r < SIL_LCD_ROWS; r++) screen[r][SIL_LCD_COLS] = 0;
+	cur_r = cur_c = 0;
+}
 void lcd_put_cur(int r, int c) { cur_r = r; cur_c = c; }
-void lcd_send_data(char ch) { if (cur_c < 16) screen[cur_r][cur_c] = ch; cur_c++; }
+void lcd_send_data(char ch) { if (cur_r < SIL_LCD_ROWS && cur_c < SIL_LCD_COLS) screen[cur_r][cur_c] = ch; cur_c++; }
 void lcd_send_string(char *s) { while (*s) lcd_send_data(*s++); }
 void lcd_send_cmd(char c) { (void)c; }
 void lcd_init(void) { lcd_clear(); }
