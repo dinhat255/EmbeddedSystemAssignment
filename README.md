@@ -10,7 +10,9 @@ STM32 RFID attendance logger. An RC522 reader identifies a card, the STM32 sends
 - `Database/`: CSV data used by the server.
 - `statistics/`: attendance statistics notebook and chart outputs.
 - `tools/`: helper script that regenerates `compile_commands.json` for VS Code IntelliSense.
-- `tests/f407_sil/`: host (software-in-the-loop) test of the F407 application logic.
+- `tests/f407_sil/`: host (software-in-the-loop) test of the F407 and F103 application logic.
+- `tests/server/`: unit tests of the Python server.
+- `docs/test_logs/`: saved output of the host tests.
 - `docs/F407_wiring_and_test.md`: F407 wiring, bench test checklist and measurement procedure (Vietnamese).
 
 ## Open and build
@@ -69,7 +71,13 @@ Flash and RAM of the two builds (STM32CubeIDE 1.7.0, GCC 9-2020-q2, `-O0`):
 
 ### Host test
 
-`python tests/f407_sil/run_sil.py` compiles `app.c`, `buzzer_util.c` and `lcd_util.c` with a mocked HAL and a 16x2 LCD model, then checks the startup countdown, heartbeat, read and save responses, duplicate-card filter, mode button debounce, buzzer timing, line overflow, and both error timeouts. It needs `gcc` on `PATH`.
+`python tests/f407_sil/run_sil.py` compiles `app.c`, `buzzer_util.c` and `lcd_util.c` with a mocked HAL and an LCD model of the board's size (F407 20x4, F103 16x2), then checks the startup countdown, heartbeat, read and save responses, duplicate-card filter, mode button debounce, buzzer timing, line overflow, both error timeouts, and on F407 the 20x4 screen layout. Every passed check is printed; add `--quiet` to print only failures and the total. It needs `gcc` on `PATH`.
+
+The server tests need no board or serial port:
+
+```powershell
+Serial-Server/.venv/Scripts/python.exe -m unittest discover -s tests/server -v
+```
 
 ## Simulate the F103 version
 
@@ -89,8 +97,8 @@ python tests/f407_sil/run_sil.py --board f407
 ```
 
 These checks compile each board's application with mocked peripherals; they
-do not emulate the MCU, SPI reader, or physical RC522 module. On 2026-12-03,
-the F103 firmware built successfully and both suites passed 36 checks each.
+do not emulate the MCU, SPI reader, or physical RC522 module. On 2026-12-06
+the F407 suite passed 86 checks and the F103 suite 84 checks.
 Circuit validation of this port remains pending because the local Wokwi
 license has expired. After renewing it, verify READ, SAVE, and server replies
 with the steps below.

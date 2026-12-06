@@ -19,7 +19,7 @@
 | G2 | Hai chế độ: **READ** (điểm danh) và **SAVE** (đăng ký thẻ mới), đổi bằng nút bấm |
 | G3 | Giao tiếp với máy chủ Python qua UART theo một giao thức văn bản tự định nghĩa, có heartbeat để phát hiện mất kết nối |
 | G4 | Firmware đáp ứng thời gian thực mềm; so sánh hai kiến trúc phần mềm: **super-loop có ngắt** và **FreeRTOS**, dùng chung một lớp ứng dụng |
-| G5 | Kiểm thử có hệ thống: test SIL trên máy tính và kiểm thử trên phần cứng thật |
+| G5 | Kiểm thử có hệ thống: test SIL firmware và unit test server trên máy tính, kiểm thử trên phần cứng thật |
 
 ### 1.3 Đặc điểm của hệ thống
 
@@ -319,7 +319,7 @@ flowchart TB
 
 - `pyserial` mở cổng COM. Một luồng riêng gửi `H|STM32PY` mỗi 2 s; `threading.Lock` bảo vệ việc ghi cổng giữa hai luồng.
 - Mỗi yêu cầu đều đọc lại `uid.csv`, nên sửa CSV có hiệu lực ngay, không cần khởi động lại server.
-- File điểm danh theo ngày `attendance_lists/dd-mm-yyyy.csv` lưu `last_log_date` và `total_reads` của từng thẻ (`docs/report_images/csv_01_attendance_list_06-12-2026.png`).
+- File điểm danh theo ngày `attendance_lists/dd-mm-yyyy.csv` (ngày theo giờ địa phương, giờ ghi dạng 24 giờ) lưu `last_log_date` và `total_reads` của từng thẻ (`docs/report_images/csv_01_attendance_list_06-12-2026.png`).
 - Tự phục hồi: mất cổng COM thì thử lại mỗi 2 s; dòng nhiễu (ví dụ khi board reset) bị bỏ qua; CSV sai header thì tự sửa.
 - `statistics/stats.ipynb` dùng pandas và matplotlib, xuất 4 biểu đồ.
 
@@ -330,7 +330,7 @@ flowchart TB
 | **Biên dịch chéo** | Viết code trên PC, biên dịch bằng `arm-none-eabi-gcc` trong STM32CubeIDE, nạp qua ST-LINK |
 | **Gỡ lỗi trên chip (SWD)** | STM32CubeIDE + ST-LINK; **Live Expressions** đọc `g_app_report`, `g_sched_report` trong lúc board đang chạy, không cần dừng CPU. Không dùng được SWV vì chân PB3 (SWO) đang làm SCK cho RC522 |
 | **Quản lý phiên bản** | Git, phát triển trên nhánh riêng (`feat/f407-demo-polish`) rồi mới gộp vào `main` |
-| **Kiểm thử trên PC** | gcc (MinGW) biên dịch test SIL, script Python `run_sil.py` chạy và báo kết quả |
+| **Kiểm thử trên PC** | gcc (MinGW) biên dịch test SIL, script Python `run_sil.py` chạy và báo kết quả; `unittest` của Python cho Serial-Server |
 | **Thư viện bên thứ ba** | FreeRTOS (giấy phép MIT), STM32 HAL, driver LCD ControllersTech (ghi nguồn trong README) |
 
 ### 5.4 Tài nguyên bộ nhớ
@@ -350,58 +350,164 @@ FreeRTOS tốn thêm ~10 KB Flash và ~12 KB RAM. Đổi lại có ưu tiên th�
 
 ### 6.1 Chiến lược kiểm thử (V-Model)
 
-```mermaid
-flowchart LR
-    REQ["Yêu cầu<br/>(mục 1.2, 3.6)"] --- AT["Kiểm thử chấp nhận<br/>T1–T11 trên board"]
-    ARCH["Kiến trúc<br/>(FSM, scheduler)"] --- IT["Kiểm thử tích hợp<br/>board + server thật"]
-    MOD["Module<br/>(app.c, buzzer, lcd_util)"] --- UT["Test SIL trên PC<br/>83 / 84 checks"]
-    REQ --> ARCH --> MOD --> CODE["Code"] --> UT --> IT --> AT
+Mỗi bước thiết kế ở vế trái có một hoạt động kiểm thử tương ứng ở vế phải:
+
+| Vế thiết kế | Vế kiểm thử | Trong dự án |
+|---|---|---|
+| Yêu cầu (mục 1.2, 3.6) | Kiểm thử chấp nhận | Các test case trên board (mục 6.4): người dùng thao tác trên board thật với thẻ thật và server thật |
+| Kiến trúc (FSM, giao thức UART, scheduler) | Kiểm thử tích hợp | Board ↔ server qua UART, đối chiếu LCD với log terminal (T2–T4, T9–T12); đo thời gian trên board (mục 6.6) |
+| Module (`app.c`, `buzzer_util.c`, `lcd_util.c`; `csv_util.py`, `attendance_lists_util.py`) | Unit test | Test SIL firmware (mục 6.2) và unit test server (mục 6.3), chạy trên PC |
+
+Kiểm thử được chia thành hai nơi chạy: **trên máy tính** (firmware biên dịch bằng gcc, server chạy bằng Python, phần cứng được giả lập) và **trên board thật** (nạp qua ST-LINK, đọc số đo qua SWD).
+
+| Mức | Nội dung |
+|---|---|
+| **SIL** (software-in-the-loop) | Code thật của firmware và server chạy trên PC; HAL, LCD, RC522, cổng COM được giả lập (mục 6.2, 6.3) |
+| **Kiểm thử trên board thật** | Board, RC522, thẻ, LCD, buzzer và server đều thật (mục 6.4); đo thời gian bằng TIM2 và Live Expressions (mục 6.6) |
+
+Nhóm không dùng MIL, PIL và HIL. Các mức này cần khi hệ thống thật đắt, nguy hiểm hoặc chưa có để thử. Ở đây nhóm có sẵn board, đầu đọc RFID, thẻ và server, nên kiểm thử trực tiếp trên hệ thống thật.
+
+### 6.2 Test SIL của firmware
+
+**Cách chạy:** `python tests/f407_sil/run_sil.py --board f407` (bản F103: `--board f103`); script in ra từng check đạt (`PASS: …`) rồi dòng tổng. Script biên dịch **đúng các file** `app.c`, `buzzer_util.c`, `lcd_util.c` của từng board bằng gcc với `-Wall -Wextra`; HAL, LCD, UART và RC522 được giả lập; thời gian do test điều khiển.
+
+**Cách một check hoạt động:** test gọi trực tiếp các hàm của `app.c` như firmware thật vẫn gọi: đưa vào một dòng UART, một lần quẹt thẻ, một lần bấm nút, hoặc cho thời gian trôi từng tick 10 ms. Sau đó test đọc lại nội dung LCD, trạng thái LED, buzzer và chuỗi gửi qua UART từ phần cứng giả lập, rồi so với kết quả mong đợi. Ví dụ, đoạn kiểm timeout heartbeat 6 s trong `tests/f407_sil/test_app.c`:
+
+```c
+heartbeat();                     /* server gửi "H|STM32PY" */
+uint32_t hb = now;
+tick_until(hb + 6000);           /* cho thời gian trôi đúng 6 s, mỗi lần 10 ms */
+check(row(0, "RFID Mode: READ"), "no error at exactly 6 s");
+tick_until(hb + 6010);           /* thêm một tick 10 ms */
+check(row(0, "Serial FAILED") && row(1, "Press reset btn!"), "error after 6 s without heartbeat");
+check(LED(SERIAL_ERR_LED_PIN) && !LED(RFID_READ_LED_PIN), "red LED on error");
 ```
 
-| Mức | Có trong dự án? | Nội dung |
+`check()` in `PASS: <tên>` nếu điều kiện đúng, `FAIL: <tên>` kèm nội dung LCD, UART, LED nếu sai. Cuối cùng chương trình in tổng số check và số check sai.
+
+**Kết quả** (06/12/2026): bản F407 đạt **86/86 check**, bản F103 đạt **84/84 check**, không có check nào sai.
+
+- `docs/report_images/test_01_sil_f407_part1.png`, `docs/report_images/test_01_sil_f407_part2.png`, `docs/report_images/test_01_sil_f407_part3.png`: lần chạy bản F407, in từng check `PASS` đến dòng tổng `86 checks, 0 failures` (ba ảnh nối tiếp nhau).
+- `docs/report_images/test_01_sil_summary_both_boards.png`: dòng tổng của cả hai bản, F407 `86 checks, 0 failures` và F103 `84 checks, 0 failures`.
+- Log đầy đủ: `docs/test_logs/sil_f407.txt`, `docs/test_logs/sil_f103.txt`.
+
+**Các check kiểm những gì:**
+
+| Nhóm | F407 | F103 | Nội dung kiểm tra |
+|---|---|---|---|
+| Chờ server khi khởi động | 6 | 6 | LCD hiện "Waiting for / Serial connect 9", LED cam, đếm ngược mỗi giây; chưa quét thẻ; bỏ qua nút bấm và dòng không phải heartbeat |
+| Nhận heartbeat | 5 | 5 | Vào chế độ READ, LCD "RFID Mode: READ", LED xanh lá, kêu 1 tiếng 180 ms |
+| Quẹt thẻ ở READ | 2 | 2 | Gửi đúng `0 11 22 33 44\n` lên server; quẹt lại cùng thẻ thì không gửi lặp |
+| Phản hồi của server | 7 | 7 | `R\|tên-MSSV` hiện trên 2 dòng và kêu; giữ 3 s rồi tự về màn hình READ; `R\|ERR` → "Not found!"; `R\|` thiếu dấu `-` → "Wrong message"; mã lạ bị bỏ qua |
+| Nút đổi chế độ và SAVE | 7 | 8 | Nút chuyển READ ↔ SAVE và đổi LED; bấm lại trong 200 ms bị bỏ qua; ở SAVE gửi `1 UID`; `S\|OK` hiện UID đã lưu, `S\|DUP` "Already saved!", `S\|ERR` "Something went wrong". F103 có thêm 1 check vì bản này khoá nút 500 ms |
+| Dòng UART quá dài | 1 | 1 | Dòng dài hơn bộ đệm bị cắt ở 31 ký tự, không tràn |
+| Mất heartbeat | 6 | 6 | Đúng 6 s chưa báo lỗi, quá 6 s thì "Serial FAILED"; LED đỏ nhấp nháy 300 ms; ở trạng thái lỗi bỏ qua mọi heartbeat, phản hồi, nút và thẻ |
+| Không có server khi khởi động | 2 | 2 | Đếm về 0, đủ 10 s thì "Serial FAILED" |
+| LCD 20×4 | 3 | – | Màn hình khởi động căn giữa trên dòng 0, 1, 3; tên dài 20 ký tự hiện đủ; dòng 2–3 trống sau phản hồi |
+| Âm báo buzzer | 47 | 47 | Thời lượng từng tiếng: 1 tiếng dài 600 ms, 1 tiếng ngắn 180 ms, 3 tiếng 180 ms cách 180 ms. Đúng nhịp cả khi tick đến trễ, khi bộ đếm thời gian 32 bit tràn, và khi bấm nút giữa chuỗi cảnh báo (cảnh báo phát hết rồi mới tới tiếng nút) |
+| **Tổng** | **86** | **84** | |
+
+LCD giả lập có đúng kích thước của từng board: F407 dùng 20×4, F103 dùng 16×2.
+
+**Độ phủ chuyển trạng thái:** mỗi ô ghi tên check trong log (bản F407):
+
+| Trạng thái \ Sự kiện | `H\|STM32PY` | `R\|…` / `S\|…` / dòng khác | Thẻ | Nút B1 | Tick |
+|---|---|---|---|---|---|
+| **PENDING** | `OK shows READ mode`, `green LED in READ` | `non-heartbeat ignored while pending` | `no card polling while pending` | `button ignored while pending` | `countdown 8 after 1 s`, `countdown reaches 0`, `error after 10 s without heartbeat` |
+| **OK / READ** | `message kept for 3 s`, `no error at exactly 6 s` | `R\|name-id shown on two lines`, `R\|ERR`, `R\| without dash`, `unknown code ignored`, `mode message back after 3 s` | `READ card sent with newline`, `same card not sent twice` | `button -> SAVE`, `second press within 200 ms ignored` | `error after 6 s without heartbeat`, `red LED on error` |
+| **OK / SAVE** | chưa có check riêng (cùng nhánh code với READ) | `S\|OK shows scanned UID`, `S\|DUP`, `S\|ERR` | `same card sent again after mode change, SAVE prefix` | `button back to READ after debounce` | chưa có check riêng (cùng nhánh code với READ) |
+| **ERR** | `error state is final until reset` | `error state is final until reset` | `no card polling in error` | `error state is final until reset` | `red LED blinks every 300 ms` |
+
+Mọi chuyển trạng thái trong sơ đồ mục 3.3 (PENDING→OK, PENDING→ERR, OK→ERR, READ→SAVE, SAVE→READ) đều có check. Hai ô của OK/SAVE chưa có check riêng.
+
+**Các test case kiểm bằng SIL** (cần đo thời gian chính xác hoặc khó thao tác trên board):
+
+| ID | Nội dung | Check trong log |
 |---|---|---|
-| MIL (model-in-the-loop) | Không | Máy trạng thái đơn giản, mô tả bằng sơ đồ thay vì mô phỏng mô hình |
-| **SIL** (software-in-the-loop) | **Có** | `tests/f407_sil`: biên dịch **chính code** `app.c`, `buzzer_util.c`, `lcd_util.c` bằng gcc trên PC; HAL, LCD, UART, RC522 được giả lập; thời gian được điều khiển trong test |
-| PIL (processor-in-the-loop) | Một phần | Firmware chạy trên MCU thật, đo thời gian bằng TIM2 và đọc qua Live Expressions |
-| **HIL / kiểm thử trên board** | **Có** | Board thật, RC522, thẻ thật và server thật, theo bảng T1–T11 |
+| T5 | Quẹt lại cùng thẻ không gửi lặp; đổi chế độ thì gửi lại | `same card not sent twice`, `same card sent again after mode change, SAVE prefix` |
+| T6 | Sau khi hiện kết quả, LCD giữ đúng 3 s rồi tự về "RFID Mode: READ" | `message kept for 3 s`, `mode message back after 3 s` |
+| T8 | Bấm B1 hai lần trong 200 ms chỉ đổi chế độ 1 lần | `second press within 200 ms ignored` |
+| – | `S\|ERR` và "Wrong message" (server thật không gửi hai phản hồi này) | `S\|ERR`, `R\| without dash` |
 
-### 6.2 Test SIL
+**Giới hạn:** driver `i2c-lcd.c`, `MFRC522.c` và hai scheduler không nằm trong SIL. Các phần này chỉ được kiểm trên board (mục 6.4, 6.6).
 
-- `python tests/f407_sil/run_sil.py`: **F407 83 checks, 0 lỗi**; `--board f103`: **84 checks, 0 lỗi**. Biên dịch với `-Wall -Wextra`.
-- Nội dung: đếm ngược khởi động, heartbeat → OK, gửi UID đúng định dạng, lọc thẻ trùng, hiển thị `R|tên-MSSV` trên 2 dòng, `R|ERR`, `R|` thiếu dấu `-` (Wrong message), mã lạ bị bỏ qua, nút đổi chế độ và chống dội 200 ms, `S|OK`, `S|DUP`, `S|ERR`, tràn bộ đệm dòng UART, timeout 6 s và 10 s, ERR là trạng thái cuối, nhịp buzzer chính xác đến 10 ms (kể cả khi tick đến trễ và khi bộ đếm thời gian tràn 32 bit).
-- **Phủ chuyển trạng thái:** mọi chuyển trạng thái trong sơ đồ mục 3.3 (PENDING→OK, PENDING→ERR, OK→ERR, READ↔SAVE) đều có check, cùng các trường hợp phải bỏ qua: thẻ và nút khi PENDING; heartbeat, `R|`, nút và thẻ khi ERR.
-- Hai màn hình không tạo được với server thật (`S|ERR` và Wrong message) được kiểm bằng SIL.
+### 6.3 Unit test của Serial-Server
 
-### 6.3 Kiểm thử trên phần cứng
+**Cách chạy:** `Serial-Server/.venv/Scripts/python.exe -m unittest discover -s tests/server -v`. Test gọi code thật của `csv_util.py`, `attendance_lists_util.py` và hàm `handle_line()` trong `main.py`. Test dùng một thư mục `Database` tạm, một cổng serial giả ghi lại phản hồi gửi về STM32, và một đồng hồ giả để đặt ngày giờ.
+
+**Cách một test hoạt động:** mỗi test tạo dữ liệu ban đầu (`uid.csv` có sẵn vài thẻ), đặt đồng hồ giả, gọi hàm của server như khi nhận một dòng từ STM32, rồi kiểm tra phản hồi gửi về và nội dung file CSV. Ví dụ, test kiểm giờ ghi theo dạng 24 giờ trong `tests/server/test_server.py`:
+
+```python
+def test_log_time_uses_24_hour_clock(self):
+    self.set_now(local_epoch(2026, 12, 6, 14, 5))          # đồng hồ giả: 14:05
+    self.call(CSV.read_db, "13 CE 84 31")                   # STM32 gửi "0 13 CE 84 31"
+    self.assertEqual(self.attendance("06-12-2026")["last_log_date"].tolist(),
+                     ["06.12.2026 14:05"])                  # file điểm danh phải ghi 14:05
+```
+
+**Các tình huống được kiểm:**
+
+| Test | Kiểm tra |
+|---|---|
+| `test_read_registered_card_replies_name_and_logs` | Thẻ đã đăng ký → `R\|Nguyen Duy Nhat-2312462`, file điểm danh có 1 dòng, `total_reads = 1` |
+| `test_second_read_increments_total_reads` | Quẹt lần 2 → `total_reads = 2`, cập nhật giờ |
+| `test_read_unknown_card_replies_err_and_logs_nothing` | Thẻ lạ → `R\|ERR`, không ghi điểm danh |
+| `test_read_card_without_name_replies_err` | Thẻ đã SAVE nhưng chưa điền tên → `R\|ERR` |
+| `test_save_new_card_replies_ok_and_appends_row` | SAVE thẻ mới → `S\|OK`, `uid.csv` thêm dòng |
+| `test_save_existing_card_replies_dup_without_new_row` | SAVE thẻ đã có → `S\|DUP`, không thêm dòng |
+| `test_name_filled_after_save_is_used_without_restart` | Điền tên vào `uid.csv` → quẹt lại được ngay |
+| `test_missing_uid_csv_is_recreated`, `test_broken_header_is_repaired` | `uid.csv` mất hoặc sai header → tự tạo lại / sửa |
+| `test_noise_lines_are_ignored` | Dòng nhiễu (`HB`, `garbage`, `0`, ký tự lỗi) không gọi tra cứu |
+| `test_log_time_uses_24_hour_clock` | Quẹt lúc 14:05 → ghi `14:05` |
+| `test_attendance_file_uses_local_date` | Quẹt lúc 06:30 ngày 07/12 (giờ Việt Nam) → ghi vào `07-12-2026.csv` |
+| `test_new_file_after_midnight` | Server chạy qua 0h → lượt quẹt sau 0h vào file ngày mới |
+
+**Kết quả:** ảnh `docs/report_images/test_02_server_run.png` cho thấy cả **13/13 test đạt** (`Ran 13 tests`, `OK`). Log: `docs/test_logs/server_tests.txt`.
+
+### 6.4 Kiểm thử trên board thật
+
+Chạy ngày 06/12/2026 với board, thẻ và server thật. Minh chứng là ảnh LCD, ảnh LED và log terminal của buổi chạy. Các mốc thời gian chính xác (10 s, 6 s, 3 s) và nhịp buzzer được kiểm bằng SIL (mục 6.2), vì trên board chỉ quan sát được bằng mắt và tai.
+
+**Cách làm:**
+
+1. Nạp bản build FreeRTOS lên board bằng STM32CubeIDE qua ST-LINK.
+2. Nối HW-044 với cáp USB–RS232 vào PC (cổng COM11), chạy Serial-Server với `SERIAL_PORT=COM11`, `SERIAL_BAUD=115200`.
+3. Thực hiện lần lượt các thao tác trong bảng dưới. Mỗi bước quan sát LCD, LED và nghe buzzer trên board, đồng thời đối chiếu dòng gửi/nhận trong terminal của server.
+4. Quay video board và quay màn hình PC trong suốt buổi chạy; ảnh minh chứng được cắt từ hai video này.
 
 | ID | Thao tác | Kết quả mong đợi | Kết quả | Minh chứng |
 |---|---|---|---|---|
-| T1 | Reset board, không chạy server | Đếm 9→0, sau 10 s "Serial FAILED", LED đỏ nhấp nháy, 3 tiếng | Đạt | `docs/report_images/lcd_02_waiting_serial_countdown_8.jpg`, `docs/report_images/lcd_03_waiting_serial_countdown_2.jpg`, `docs/report_images/lcd_04_serial_failed_no_server.jpg`, `docs/report_images/led_02_red_error_no_server.jpg` |
-| T2 | Chạy server rồi reset | Vào READ, LED xanh lá | Đạt | `docs/report_images/term_01_server_start.png`, `docs/report_images/lcd_05_mode_read.jpg`, `docs/report_images/led_03_green_read.jpg` |
-| T3 | Quẹt thẻ đã đăng ký | Tên và MSSV 3 s, 1 tiếng dài, server ghi log | Đạt | `docs/report_images/lcd_06_read_nguyen_duy_nhat.jpg`, `docs/report_images/lcd_07_read_vu_quoc_tuan.jpg`, `docs/report_images/lcd_08_read_pham_tan_tai.jpg`, `docs/report_images/term_02_read_nguyen_duy_nhat.png`, `docs/report_images/term_03_read_vu_quoc_tuan_pham_tan_tai.png`, `docs/report_images/csv_01_attendance_list_06-12-2026.png` |
+| T1 | Reset board, không chạy server | Đếm 9→0, sau 10 s "Serial FAILED", LED đỏ nhấp nháy, 3 tiếng | Đạt. Mốc 10 s kiểm bằng SIL (`error after 10 s without heartbeat`) | `docs/report_images/lcd_02_waiting_serial_countdown_8.jpg`, `docs/report_images/lcd_03_waiting_serial_countdown_2.jpg`, `docs/report_images/lcd_04_serial_failed_no_server.jpg`, `docs/report_images/led_02_red_error_no_server.jpg` |
+| T2 | Chạy server rồi reset | Vào READ, LED xanh lá, 1 tiếng | Đạt | `docs/report_images/term_01_server_start.png`, `docs/report_images/lcd_05_mode_read.jpg`, `docs/report_images/led_03_green_read.jpg` |
+| T3 | Quẹt thẻ đã đăng ký | Tên và MSSV, 1 tiếng dài, server ghi log | Đạt | `docs/report_images/lcd_06_read_nguyen_duy_nhat.jpg`, `docs/report_images/lcd_07_read_vu_quoc_tuan.jpg`, `docs/report_images/lcd_08_read_pham_tan_tai.jpg`, `docs/report_images/term_02_read_nguyen_duy_nhat.png`, `docs/report_images/term_03_read_vu_quoc_tuan_pham_tan_tai.png`, `docs/report_images/csv_01_attendance_list_06-12-2026.png` |
 | T4 | Quẹt thẻ chưa đăng ký | "Not found!", 3 tiếng | Đạt | `docs/report_images/lcd_11_read_not_found.jpg`, `docs/report_images/term_05_read_unknown_r_err.png` |
-| T5 | Quẹt lại cùng thẻ | Không gửi lặp | Đạt | SIL |
-| T6 | Chờ 3 s sau khi hiện kết quả | LCD tự về "RFID Mode: READ" | Đạt | SIL |
 | T7 | Bấm B1 | SAVE, LED xanh dương, 1 tiếng | Đạt | `docs/report_images/lcd_09_mode_save.jpg`, `docs/report_images/led_04_blue_save.jpg` |
-| T8 | Bấm B1 hai lần nhanh (< 0,2 s) | Chỉ đổi chế độ 1 lần | Đạt | SIL |
-| T9 | SAVE thẻ mới | "UID Saved", `uid.csv` thêm dòng | Đạt | `docs/report_images/lcd_13_save_uid_saved.jpg`, `docs/report_images/term_06_save_new_card_s_ok.png`, `docs/report_images/term_07_uid_csv_named_screen.png`, `docs/report_images/lcd_12_mode_save_again.jpg` |
+| T9 | SAVE thẻ mới | "UID Saved", `uid.csv` thêm dòng, 1 tiếng | Đạt | `docs/report_images/lcd_12_mode_save_again.jpg`, `docs/report_images/lcd_13_save_uid_saved.jpg`, `docs/report_images/term_06_save_new_card_s_ok.png` |
 | T10 | SAVE lại thẻ đã có | "Already saved!", 3 tiếng | Đạt | `docs/report_images/lcd_10_save_already_saved.jpg`, `docs/report_images/term_04_save_duplicate_s_dup.png` |
-| T11 | Tắt server khi đang READ | Sau ~6 s "Serial FAILED"; bật lại server không tự nối, phải reset | Đạt | `docs/report_images/lcd_15_serial_failed_heartbeat_lost.jpg`, `docs/report_images/term_09_server_stopped.png`, `docs/report_images/led_05_red_error_heartbeat_lost.jpg` |
+| T11 | Tắt server khi đang READ | "Serial FAILED", LED đỏ, 3 tiếng; phải reset để chạy lại | Đạt. Mốc 6 s được kiểm bằng SIL (`no error at exactly 6 s`, `error after 6 s without heartbeat`) | `docs/report_images/lcd_15_serial_failed_heartbeat_lost.jpg`, `docs/report_images/term_09_server_stopped.png`, `docs/report_images/led_05_red_error_heartbeat_lost.jpg` |
+| T12 | Điền tên cho thẻ vừa SAVE, quẹt lại | Hiện tên ngay, không khởi động lại server, ghi điểm danh | Đạt | `docs/report_images/term_07_uid_csv_named_screen.png`, `docs/report_images/lcd_14_read_ngo_ho_quan.jpg`, `docs/report_images/term_08_read_ngo_ho_quan.png`, `docs/report_images/csv_01_attendance_list_06-12-2026.png` (dòng `87 F3 31 25`) |
 
-### 6.4 Truy vết yêu cầu → thiết kế → kiểm thử
+T5, T6 và T8 được kiểm bằng SIL (mục 6.2).
 
-| Yêu cầu | Thiết kế / code | Kiểm thử |
+### 6.5 Truy vết yêu cầu → thiết kế → kiểm thử
+
+| Yêu cầu | Thiết kế / code | Kiểm thử và minh chứng |
 |---|---|---|
-| G1 đọc thẻ, phản hồi | `MFRC522_Check`, `lcd_util.c`, `buzzer_util.c` | T3, T4; SIL hiển thị `R\|`, nhịp buzzer |
-| G2 hai chế độ | `handle_button`, `rfid_mode` | T7, T8, T9; SIL đổi chế độ, chống dội |
-| G3 giao thức và heartbeat | `handle_line`, `HEARTBEAT_TIMEOUT_MS` | T2, T11; SIL heartbeat, timeout 6 s và 10 s |
-| R1 chu kỳ quét | slot 100 ms / `vTaskDelayUntil` | `rfid_late` max 15,2 ms (RTOS), 0,85 ms (super-loop), nhỏ hơn nhiều so với 100 ms |
-| R2 phản hồi ≤ 1 s | hàng đợi sự kiện, UI task ưu tiên cao | `resp_lcd` max 13,1 ms (RTOS), 23,3 ms (super-loop) |
-| R3 nút ≤ 100 ms | EXTI0 → hàng đợi | `button` max 17,6 ms (RTOS), 32,4 ms (super-loop); T8 |
-| R5 không mất byte UART | nhận trong ISR, ưu tiên 6 | T3–T10: mọi phản hồi của server hiện đúng trên LCD; SIL tràn dòng |
-| Lọc thẻ trùng | `sent_uid` | T5; SIL |
+| G1 đọc thẻ, phản hồi | `MFRC522_Check`, `lcd_util.c`, `buzzer_util.c` | T3, T4; SIL `R\|name-id shown on two lines`, nhịp buzzer |
+| G2 hai chế độ | `handle_button`, `rfid_mode` | T7, T9, T10; SIL `button -> SAVE`, `button back to READ after debounce`, T8 |
+| G3 giao thức và heartbeat | `handle_line`, `HEARTBEAT_TIMEOUT_MS`; server `csv_util.py` | T1, T2, T6, T11, T12; SIL heartbeat và timeout; unit test server (mục 6.3) |
+| G4 so sánh hai kiến trúc | `sched_superloop.c`, `sched_rtos.c` | Đo trên board, mục 6.6 |
+| G5 kiểm thử có hệ thống | `tests/f407_sil`, `tests/server` | SIL 86/84 check, server 13 test, T1–T12 |
+| R1 chu kỳ quét 100 ms | slot TIM2 / `vTaskDelayUntil` | `rfid_late` max 15,2 ms (RTOS), 0,85 ms (super-loop), n = 50 mỗi 5 s |
+| R2 phản hồi quẹt thẻ ≤ 1 s | hàng đợi sự kiện, UI task ưu tiên cao | `resp_lcd` max 13,1 ms (RTOS), 23,3 ms (super-loop); ước lượng xấu nhất ~150–200 ms (mục 3.6) |
+| R3 nút ≤ 100 ms | EXTI0 → hàng đợi | `button` max 17,6 ms (RTOS), 32,4 ms (super-loop); SIL chống dội |
+| R4 phát hiện mất server ≤ 6 s + 10 ms | timeout trong `app_tick()` | SIL `no error at exactly 6 s`, `error after 6 s without heartbeat`; T1, T11 |
+| R5 không mất byte UART | nhận trong ISR, ưu tiên 6 | **Gián tiếp:** trong T2–T4, T9–T12, mọi dòng server gửi (log terminal) đều hiện đúng trên LCD, không lần nào ra "Wrong message"; SIL kiểm ghép dòng và tràn bộ đệm. Firmware chưa đếm lỗi UART nên chưa có số liệu trực tiếp |
+| R6 âm báo đúng nhịp | `buzzer_util.c`, cập nhật mỗi 10 ms | SIL: 1 tiếng dài 600 ms, 1 tiếng ngắn 180 ms, 3 tiếng 180 ms cách 180 ms, đúng nhịp cả khi tick đến trễ |
+| Lọc thẻ trùng | `sent_uid` | T5 (SIL) |
+| Thẻ mới dùng được ngay | server đọc lại `uid.csv` mỗi lần | T12; unit test `test_name_filled_after_save_is_used_without_restart` |
 
-### 6.5 So sánh Super-loop và FreeRTOS
+### 6.6 So sánh Super-loop và FreeRTOS
 
 **Cách đo:** firmware tự đo bằng TIM2 (1 MHz) và cứ 5 s ghi kết quả vào hai biến `g_app_report`, `g_sched_report`. Nhóm đọc hai biến này bằng Live Expressions của STM32CubeIDE qua ST-LINK trong lúc board chạy. Mỗi bản chạy với server thật; trong các khoảng đo, nhóm quẹt thẻ và bấm nút B1, rồi lấy giá trị lớn nhất qua nhiều khoảng. Ngày đo 06/12/2026, build GCC `-O0`.
 
@@ -414,6 +520,7 @@ flowchart LR
 | Phản hồi nút bấm (`button`) max | **32,4 ms** | **17,6 ms** |
 | Trễ lần quét thẻ so với lịch 100 ms (`rfid_late`) max | 0,85 ms | 15,2 ms (khi có bấm nút), ~4 µs khi rảnh |
 | Chu kỳ dài nhất (`cycle_body` max) / overrun | 20,6 ms / 50–53 lần mỗi 5 s | không áp dụng |
+| Số mẫu (n) trong các ảnh đo | `button` 1; `resp_lcd` 1 mỗi khoảng; `rfid_late` 50; `cycle_body` 441–450 | `button` 5; `resp_lcd` 2; `rfid_late` 50 |
 
 Hình minh họa: `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.png`, `docs/report_images/meas_rtos_02_resp_lcd_marked.png` (FreeRTOS); `docs/report_images/meas_superloop_01_cpu_overruns_cycle_marked.png`, `docs/report_images/meas_superloop_02_button_cycle_rfid_late_marked.png`, `docs/report_images/meas_superloop_03_resp_lcd_marked.png` (super-loop).
 
@@ -422,7 +529,8 @@ Hình minh họa: `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.p
 - **CPU bận ~16–17 % ở cả hai bản**, chủ yếu do quét thẻ: mỗi lần `MFRC522_Check()` mất ~15,8 ms khi không có thẻ, 10 lần mỗi giây. Chi phí của kernel FreeRTOS không đáng kể so với con số này.
 - **Super-loop overrun 50–53 lần mỗi 5 s, đúng bằng số lần quét thẻ (50):** chu kỳ nào có quét thẻ cũng dài hơn slot 10 ms. Cơ chế bỏ slot đã lỡ giữ được lưới thời gian (`rfid_late` ổn định 0,85 ms), nhưng sự kiện đến trong lúc quét phải chờ quét xong. Vì vậy phản hồi nút và phản hồi LCD **chậm hơn ~10–15 ms** so với RTOS: một tác vụ dài làm chậm mọi việc xếp sau nó.
 - **FreeRTOS:** UI task (ưu tiên 3) **chen ngang** RFID task (ưu tiên 2) đang quét, nên nút bấm và phản hồi server được xử lý ngay; thời gian còn lại chủ yếu là vẽ LCD qua I2C (~13–17 ms). Đổi lại, RFID task phải chờ khi UI vẽ LCD: `rfid_late` lên 15,2 ms khi bấm nút. Đây là đánh đổi của ưu tiên cố định: task ưu tiên thấp chịu trễ để task quan trọng hơn phản hồi nhanh.
-- **Cả hai đều đạt yêu cầu** R1–R3 với biên rộng (32,4 ms so với 100 ms; 23,3 ms so với 1 s). Với deadline cỡ 100 ms loại soft, super-loop là đủ và tiết kiệm ~10 KB Flash, ~12 KB RAM. FreeRTOS phản hồi nhanh gần gấp đôi và dễ mở rộng khi thêm chức năng (ghi dữ liệu vào thẻ, kết nối mạng, màn hình đồ họa).
+- **Cả hai đều đạt yêu cầu** R1–R3 với biên rộng (32,4 ms so với 100 ms; 23,3 ms so với 1 s). Với deadline cỡ 100 ms loại soft, super-loop là đủ và tiết kiệm ~10 KB Flash, ~12 KB RAM. FreeRTOS dễ mở rộng hơn khi thêm chức năng (ghi dữ liệu vào thẻ, kết nối mạng, màn hình đồ họa).
+- **Độ tin cậy của phép so sánh:** số lần bấm nút và phản hồi server trong mỗi khoảng đo ít (1–5 lần), nên chênh lệch `button`, `resp_lcd` giữa hai bản chỉ là kết quả ban đầu. Nguyên nhân của chênh lệch (sự kiện ở super-loop phải chờ lần quét thẻ ~15,8 ms) khớp với số đo `cycle_body` có hàng trăm mẫu.
 
 ---
 
@@ -430,16 +538,18 @@ Hình minh họa: `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.p
 
 ### 7.1 Các cơ chế đảm bảo độ tin cậy
 
-| Rủi ro | Cơ chế |
-|---|---|
-| Server tắt, cáp lỏng | Heartbeat 2 s, timeout 6 s → ERR |
-| Server chưa chạy khi bật board | Chờ 10 s có đếm ngược rồi báo lỗi |
-| Dòng UART quá dài | Cắt ở 31 ký tự, không tràn bộ đệm |
-| Lỗi khung, nhiễu UART | `HAL_UART_ErrorCallback` bỏ byte lỗi, tiếp tục nhận |
-| Hàng đợi đầy | Bỏ sự kiện mới và đếm `dropped` |
-| Tràn stack, hết heap (RTOS) | `configCHECK_FOR_STACK_OVERFLOW = 2`; hook tắt ngắt và dừng hệ thống |
-| Dội phím | Chống dội 200 ms bằng phần mềm |
-| Dây SPI dài | Hạ SPI xuống 562,5 kHz; kiểm tra RC522 khi khởi động |
+| Rủi ro | Cơ chế | Minh chứng |
+|---|---|---|
+| Server tắt, cáp lỏng | Heartbeat 2 s, timeout 6 s → ERR | T11; SIL `no error at exactly 6 s`, `error after 6 s without heartbeat` |
+| Server chưa chạy khi bật board | Chờ 10 s có đếm ngược rồi báo lỗi | T1; SIL `error after 10 s without heartbeat` |
+| Dòng UART quá dài | Cắt ở 31 ký tự, không tràn bộ đệm | SIL `full buffer -> one 31-char line` |
+| Lỗi khung, nhiễu UART | `HAL_UART_ErrorCallback` bỏ byte lỗi, tiếp tục nhận | Chưa kiểm thử riêng; firmware chưa đếm số byte lỗi |
+| Hàng đợi đầy | Bỏ sự kiện mới và đếm `dropped` | Chưa tạo được tình huống đầy; bản RTOS đo `dropped = 0` trong các khoảng đo (`docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.png`, `docs/report_images/meas_rtos_02_resp_lcd_marked.png`) |
+| Tràn stack, hết heap (RTOS) | `configCHECK_FOR_STACK_OVERFLOW = 2`; hook tắt ngắt và dừng hệ thống | Hook chưa được kích hoạt thử. Số đo trong cùng hai ảnh: `heap_free_min` = 6.368 B trên heap 12.288 B; IDLE `stack_free_min_words` = 106 |
+| Dội phím | Chống dội 200 ms bằng phần mềm | SIL `second press within 200 ms ignored` |
+| Dây SPI dài | Hạ SPI xuống 562,5 kHz; kiểm tra RC522 khi khởi động | Đọc thẻ đúng trong mọi lần quẹt của T3–T12; kết quả kiểm tra RC522 lúc khởi động chưa được chụp lại |
+| `uid.csv` mất hoặc sai header (server) | Tự tạo lại / sửa header | Unit test `test_missing_uid_csv_is_recreated`, `test_broken_header_is_repaired` |
+| Dòng nhiễu khi board reset (server) | Bỏ qua dòng sai định dạng | Unit test `test_noise_lines_are_ignored` |
 
 ### 7.2 Hạn chế
 
@@ -448,6 +558,7 @@ Hình minh họa: `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.p
 - Chỉ dùng UID thẻ MIFARE để nhận dạng, mà UID có thể bị sao chép, nên chưa đủ an toàn cho môi trường thật.
 - Thiết bị phụ thuộc PC qua cáp; chưa lưu được dữ liệu khi mất kết nối.
 - Chưa có phân tích tĩnh theo MISRA C và chưa có CI tự động chạy test.
+- Test SIL giả lập HAL, LCD và RC522, nên driver `i2c-lcd.c`, `MFRC522.c` và hai scheduler chỉ được kiểm trên board. Cơ chế hàng đợi đầy, lỗi khung UART và hook tràn stack chưa được kích hoạt thử (mục 7.1).
 
 ### 7.3 Hướng phát triển
 
@@ -516,8 +627,8 @@ Mã nguồn / video demo: [nhóm điền link]
 | 11 | Chức năng và quy ước LCD/LED/buzzer | 4 | `docs/report_images/lcd_06_read_nguyen_duy_nhat.jpg`, `docs/report_images/lcd_10_save_already_saved.jpg`, `docs/report_images/lcd_11_read_not_found.jpg`, `docs/report_images/lcd_15_serial_failed_heartbeat_lost.jpg`, `docs/report_images/led_00_all_states.jpg` |
 | 12 | Sơ đồ tuần tự một lần điểm danh | 4 | sơ đồ tuần tự, `docs/report_images/term_02_read_nguyen_duy_nhat.png` |
 | 13 | Cấu trúc firmware, server Python, công cụ | 5 | sơ đồ phân lớp |
-| 14 | Kiểm thử: V-Model, SIL, kiểm thử trên board, truy vết | 6.1–6.4 | bảng T1–T11 |
-| 15 | So sánh super-loop và RTOS, hạn chế, hướng phát triển | 6.5, 7, 8 | bảng đo, `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.png`, `docs/report_images/meas_rtos_02_resp_lcd_marked.png`, `docs/report_images/meas_superloop_01_cpu_overruns_cycle_marked.png`, `docs/report_images/meas_superloop_02_button_cycle_rfid_late_marked.png`, `docs/report_images/meas_superloop_03_resp_lcd_marked.png` |
+| 14 | Kiểm thử: V-Model, SIL, unit test server, kiểm thử trên board, truy vết | 6.1–6.5 | bảng T1–T12, bảng độ phủ chuyển trạng thái |
+| 15 | So sánh super-loop và RTOS, hạn chế, hướng phát triển | 6.6, 7, 8 | bảng đo, `docs/report_images/meas_rtos_01_button_rfid_late_cpu_marked.png`, `docs/report_images/meas_rtos_02_resp_lcd_marked.png`, `docs/report_images/meas_superloop_01_cpu_overruns_cycle_marked.png`, `docs/report_images/meas_superloop_02_button_cycle_rfid_late_marked.png`, `docs/report_images/meas_superloop_03_resp_lcd_marked.png` |
 
 ## Phụ lục B. Đoạn code tiêu biểu
 

@@ -1,11 +1,13 @@
 /* Host (SIL) test of app.c: real app/buzzer/lcd_util code, mocked HAL and LCD. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "main.h"
 #include "app.h"
 #include "app_config.h"
 #include "defines.h"
 #include "i2c-lcd.h"
+#include "lcd_util.h"
 #include "buzzer_util.h"
 #ifndef BUZZ_OK_FIRST_MS
 #define BUZZ_OK_FIRST_MS 50U
@@ -14,7 +16,11 @@
 #endif
 
 extern char uart_out[256];
-extern char screen[2][17];
+#ifndef SIL_LCD_ROWS
+#define SIL_LCD_ROWS 2
+#define SIL_LCD_COLS 16
+#endif
+extern char screen[SIL_LCD_ROWS][SIL_LCD_COLS + 1];
 extern app_event_t posted;
 extern int posted_count;
 extern uint8_t card_uid[4];
@@ -29,6 +35,7 @@ static uint32_t now;
 static void check(int ok, const char *what)
 {
 	checks++;
+	if (ok && !getenv("SIL_QUIET")) printf("PASS: %s\n", what);
 	if (!ok) {
 		failures++;
 		printf("FAIL: %s | LCD[%s][%s] uart[%s] leds=%04lx\n", what, screen[0], screen[1],
@@ -38,9 +45,9 @@ static void check(int ok, const char *what)
 
 static int row(int r, const char *text)
 {
-	char want[17];
-	snprintf(want, sizeof want, "%-16s", text);
-	return strncmp(screen[r], want, 16) == 0;
+	char want[SIL_LCD_COLS + 1];
+	snprintf(want, sizeof want, "%-*s", SIL_LCD_COLS, text);
+	return strncmp(screen[r], want, SIL_LCD_COLS) == 0;
 }
 
 static void tick_until(uint32_t t) { while (now < t) { now += 10; app_tick(now); } }
@@ -197,6 +204,19 @@ int main(void)
 	check(row(0, "Waiting for") && screen[1][15] == '0', "countdown reaches 0");
 	tick_until(s + 10000);
 	check(row(0, "Serial FAILED"), "error after 10 s without heartbeat");
+
+#if SIL_LCD_ROWS == 4
+	/* 9. 20x4 LCD (F407): boot screen on rows 0, 1, 3; a 20-character name fits one row */
+	lcd_clear();
+	printWelcomeMessage();
+	check(row(0, "  RFID ATTENDANCE") && row(1, "      GROUP 25") && row(2, "")
+			&& row(3, "    Starting..."), "boot screen centred on rows 0, 1 and 3 of the 20x4 LCD");
+	app_start(now);
+	heartbeat();
+	rx("R|Nguyen Thi Thanh Mai-2312345\n");
+	check(row(0, "Nguyen Thi Thanh Mai") && row(1, "2312345"), "20-character name shown in full on one row");
+	check(row(2, "") && row(3, ""), "rows 2 and 3 stay blank after a server response");
+#endif
 
 #ifdef BUZZ_PRESERVE_LATE_STEPS
     /* Drain application notifications before isolated buzzer checks. */

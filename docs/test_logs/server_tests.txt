@@ -1,0 +1,22 @@
+# Serial-Server unit tests, AFTER fixing attendance_lists_util.py
+# 06/12/2026 17:50 - Serial-Server/.venv/Scripts/python.exe -m unittest discover -s tests/server -v
+
+test_attendance_file_uses_local_date (test_server.ServerTest.test_attendance_file_uses_local_date) ... ok
+test_broken_header_is_repaired (test_server.ServerTest.test_broken_header_is_repaired) ... ok
+test_log_time_uses_24_hour_clock (test_server.ServerTest.test_log_time_uses_24_hour_clock) ... ok
+test_missing_uid_csv_is_recreated (test_server.ServerTest.test_missing_uid_csv_is_recreated) ... ok
+test_name_filled_after_save_is_used_without_restart (test_server.ServerTest.test_name_filled_after_save_is_used_without_restart) ... ok
+test_new_file_after_midnight (test_server.ServerTest.test_new_file_after_midnight) ... ok
+test_noise_lines_are_ignored (test_server.ServerTest.test_noise_lines_are_ignored) ... ok
+test_read_card_without_name_replies_err (test_server.ServerTest.test_read_card_without_name_replies_err) ... ok
+test_read_registered_card_replies_name_and_logs (test_server.ServerTest.test_read_registered_card_replies_name_and_logs) ... ok
+test_read_unknown_card_replies_err_and_logs_nothing (test_server.ServerTest.test_read_unknown_card_replies_err_and_logs_nothing) ... ok
+test_save_existing_card_replies_dup_without_new_row (test_server.ServerTest.test_save_existing_card_replies_dup_without_new_row) ... ok
+test_save_new_card_replies_ok_and_appends_row (test_server.ServerTest.test_save_new_card_replies_ok_and_appends_row) ... ok
+test_second_read_increments_total_reads (test_server.ServerTest.test_second_read_increments_total_reads) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.252s
+
+OK
+06-12-2026
