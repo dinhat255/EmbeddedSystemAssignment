@@ -64,8 +64,8 @@ Flash and RAM of the two builds (STM32CubeIDE 1.7.0, GCC 9-2020-q2, `-O0`):
 
 | Build | text | data | bss |
 |---|---|---|---|
-| Super loop | 29,212 B | 120 B | 2,712 B |
-| FreeRTOS | 39,432 B | 128 B | 15,112 B (12 KB kernel heap) |
+| Super loop | 29,812 B | 120 B | 2,752 B |
+| FreeRTOS | 40,056 B | 128 B | 15,152 B (12 KB kernel heap) |
 
 ### Host test
 
@@ -73,11 +73,37 @@ Flash and RAM of the two builds (STM32CubeIDE 1.7.0, GCC 9-2020-q2, `-O0`):
 
 ## Simulate the F103 version
 
+The F103 port uses the F407 application, RC522 driver, buzzer/LCD helpers,
+and superloop scheduler (`APP_USE_RTOS=0`). Its clock, HAL, pin mapping,
+LCD transport, and Wokwi SPI/UART adapters remain specific to F103.
+The F407 RTOS scheduler is not included in this port.
+F103 timestamps use DWT, so its superloop busy-waits between slots to keep
+the cycle counter running. The reported busy fraction measures task bodies,
+not total CPU activity or power consumption.
+
+Host checks can run without Wokwi:
+
+```powershell
+python tests/f407_sil/run_sil.py --board f103
+python tests/f407_sil/run_sil.py --board f407
+```
+
+These checks compile each board's application with mocked peripherals; they
+do not emulate the MCU, SPI reader, or physical RC522 module. On 2026-12-03,
+the F103 firmware built successfully and both suites passed 36 checks each.
+Circuit validation of this port remains pending because the local Wokwi
+license has expired. After renewing it, verify READ, SAVE, and server replies
+with the steps below.
+
 1. Import `RFID_Attendance_F103` into STM32CubeIDE using **File > Import > General > Existing Projects into Workspace**. Build the `Debug` configuration.
 2. Open that same directory in VS Code. Install/activate the **Wokwi for VS Code** extension, then run **Wokwi: Start Simulator** from the command palette. `wokwi.toml` loads the CubeIDE `Debug/RFID_Attendance_F103.elf`; `diagram.json` contains the Blue Pill, RC522, LCD, mode button, LEDs, buzzer, and serial wiring. The F103 Wokwi LCD uses 4-bit GPIO mode because the Blue Pill I2C LCD is unreliable in Wokwi. The `i2c-lcd.c` file name is kept for CubeIDE source-list compatibility.
 3. For the Python database server, install `Serial-Server/requirements.txt`, start Wokwi first, then run `python main.py` from the `Serial-Server` directory. The server defaults to Wokwi's `rfc2217://localhost:4000` serial port. For physical hardware, set the `SERIAL_PORT` environment variable to the appropriate COM port.
-4. Wait for the green **READ** LED and `RFID Mode: READ` on the LCD. Click the RC522 module to open its control panel, select **Green Card**, then click **Tap**. For debugging, turn on **Hold** so the card remains on the reader. Selecting a card alone does not present it to the reader. The green card UID is `11 22 33 44`; it is registered as `Nhat` in the current database, so a successful READ scan displays that user and logs attendance.
+4. Wait for the green **READ** LED and `RFID Mode: READ` on the LCD. Click the RC522 module to open its control panel, select **Green Card**, then click **Tap**. For debugging, turn on **Hold** so the card remains on the reader. Selecting a card alone does not present it to the reader. The green card UID is `11 22 33 44`; it is registered as `Nguyen Minh Nhat` in the current database, so a successful READ scan displays that user and logs attendance.
 5. To register a new card, select a different card, press the blue **READ / SAVE** button (or M) to enter SAVE mode, then present it. Check that `Database/uid.csv` contains the UID, then fill in `user_name` and `user_id`. Return to READ mode and present the card again. Wokwi's Python server log shows `<- Received from STM32:  0 11 22 33 44` in READ mode for the green card.
+
+Start the server during the initial connection countdown. If the firmware
+enters `SERIAL_ERR` before receiving a heartbeat, restart the simulation with
+the server ready; this application does not automatically leave that state.
 
 The CSV files in `Database/` include clearly labeled 2026 demo data for statistics and a Wokwi test scan. See `Database/README.md` for the data policy and the optional demo generator.
 
@@ -127,6 +153,10 @@ Register values and command sequences follow the public specifications:
 ### FreeRTOS
 
 `RFID_Attendance_F407/Middlewares/Third_Party/FreeRTOS/Source` contains the unmodified files of the FreeRTOS kernel V11.1.0 that the F407 build uses (`tasks.c`, `queue.c`, `list.c`, `heap_4.c`, the GCC ARM_CM4F port and the headers), from <https://github.com/FreeRTOS/FreeRTOS-Kernel>. Copyright Amazon.com, Inc. or its affiliates, MIT license; see `LICENSE.md` in that folder.
+
+### I2C LCD driver
+
+`RFID_Attendance_F407/Core/Src/i2c-lcd.c` and `Core/Inc/i2c-lcd.h` are based on the STM32 HAL I2C LCD (HD44780 + PCF8574) example published by ControllersTech (<https://controllerstech.com>). This project changed `lcd_clear()` to use the HD44780 clear command and extended `lcd_put_cur()` to rows 3 and 4 of a 20x4 display. The F103 build keeps the same function names but uses its own 4-bit GPIO driver for Wokwi.
 
 ### STMicroelectronics
 

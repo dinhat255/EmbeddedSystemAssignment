@@ -7,25 +7,23 @@
 #include "stdio.h"
 #include "string.h"
 
+#define LCD_COLS 20 /* F407 board uses a 20x4 LCD2004 */
+
+/* Type text centred on one row, one character every 75 ms. */
+static void typeCentered(int row, const char *text) {
+	int col = (LCD_COLS - (int) strlen(text)) / 2;
+
+	for (; *text; ++text, ++col) {
+		lcd_put_cur(row, col);
+		lcd_send_data(*text);
+		HAL_Delay(75);
+	}
+}
+
 void printWelcomeMessage() {
-	char firstLine[] = "RFID ATTENDANCE";
-	char secondLine[] = "Starting...";
-
-	uint8_t col = 0;
-
-	for (uint8_t i = 0; i < sizeof(firstLine) - 1; ++i, ++col) {
-		lcd_put_cur(0, col);
-		lcd_send_data(firstLine[i]);
-		HAL_Delay(75);
-	}
-
-	col = 0;
-
-	for (uint8_t i = 0; i < sizeof(secondLine) - 1; ++i, ++col) {
-		lcd_put_cur(1, col);
-		lcd_send_data(secondLine[i]);
-		HAL_Delay(75);
-	}
+	typeCentered(0, "RFID ATTENDANCE");
+	typeCentered(1, "GROUP 25");
+	typeCentered(3, "Starting...");
 }
 
 void printSerialWaitingMessage() {

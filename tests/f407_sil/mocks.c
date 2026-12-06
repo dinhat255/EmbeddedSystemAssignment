@@ -5,8 +5,11 @@
 #include "MFRC522.h"
 #include "trace.h"
 #include "app.h"
+#include "defines.h"
 
-GPIO_TypeDef mock_gpiob, mock_gpiod;
+GPIO_TypeDef mock_gpioa, mock_gpiob, mock_gpiod;
+uint16_t mock_buzzer_hz;
+void board_buzzer_frequency(uint16_t hz) { mock_buzzer_hz = hz; }
 UART_HandleTypeDef huart2;
 char uart_out[256];
 int uart_count;
@@ -20,6 +23,10 @@ int card_present;
 
 void HAL_GPIO_WritePin(GPIO_TypeDef *p, uint16_t pin, GPIO_PinState s) { if (s) p->ODR |= pin; else p->ODR &= ~(uint32_t)pin; }
 void HAL_GPIO_TogglePin(GPIO_TypeDef *p, uint16_t pin) { p->ODR ^= pin; }
+/* Model the F103 carrier gate; host tests verify the beep envelope only. */
+void board_buzzer_write(uint8_t on) {
+    HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *h, const uint8_t *d, uint16_t n, uint32_t t)
 { (void)h; (void)t; strncat(uart_out, (const char *)d, n); uart_count++; return HAL_OK; }
 void HAL_Delay(uint32_t ms) { (void)ms; }

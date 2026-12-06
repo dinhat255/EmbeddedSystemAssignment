@@ -42,4 +42,15 @@ MFRC522_Status_t MFRC522_Check(uint8_t *id);
  */
 uint8_t MFRC522_ReadVersion(void);
 
+/* Startup SPI check; the timer reload register is restored before returning. */
+typedef struct {
+	uint8_t version[8];
+	uint8_t mode;
+	uint8_t tx_control;
+	uint8_t readback_55;
+	uint8_t readback_aa;
+	uint32_t passed;
+} MFRC522_Diagnostics;
+void MFRC522_Diagnose(MFRC522_Diagnostics *out);
+
 #endif /* MFRC522_H */

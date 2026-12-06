@@ -5,10 +5,10 @@
 
 // RC522 MODULE DEFINES
 
-/* Default SPI used for*/
+/* SPI peripheral connected to the RC522 */
 #define MFRC522_SPI 						(&hspi1)
 
-/* Default CS (Chip Select & SDA Pin) pin used */
+/* RC522 chip select (module pin SDA) */
 #define MFRC522_CS_PORT                 	GPIOD
 #define MFRC522_CS_PIN                  	GPIO_PIN_7
 

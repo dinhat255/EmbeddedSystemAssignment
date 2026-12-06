@@ -1,11 +1,15 @@
 /*
- * i2c-lcd.c
+ * i2c-lcd.c - HD44780 LCD behind a PCF8574 I2C expander, 4-bit mode.
+ *
+ * Based on the widely used STM32 HAL I2C LCD example by ControllersTech
+ * (controllerstech.com). Changed for this project: lcd_clear() uses the
+ * HD44780 clear command, lcd_put_cur() also addresses rows 3-4 of a 20x4.
  */
 
 #include "i2c-lcd.h"
-extern I2C_HandleTypeDef hi2c1;  // change your handler here accordingly
+extern I2C_HandleTypeDef hi2c1;  // I2C1: SCL PB8, SDA PB9
 
-#define SLAVE_ADDRESS_LCD 0x4E // change this according to ur setup
+#define SLAVE_ADDRESS_LCD 0x4E // PCF8574 address 0x27, shifted left for HAL
 
 void lcd_send_cmd(char cmd) {
 	char data_u, data_l;
@@ -25,19 +29,20 @@ void lcd_send_data(char data) {
 	uint8_t data_t[4];
 	data_u = (data & 0xf0);
 	data_l = ((data << 4) & 0xf0);
-	data_t[0] = data_u | 0x0D;  //en=1, rs=0 -> bxxxx1101
-	data_t[1] = data_u | 0x09;  //en=0, rs=0 -> bxxxx1001
-	data_t[2] = data_l | 0x0D;  //en=1, rs=0 -> bxxxx1101
-	data_t[3] = data_l | 0x09;  //en=0, rs=0 -> bxxxx1001
+	data_t[0] = data_u | 0x0D;  //en=1, rs=1 -> bxxxx1101
+	data_t[1] = data_u | 0x09;  //en=0, rs=1 -> bxxxx1001
+	data_t[2] = data_l | 0x0D;  //en=1, rs=1 -> bxxxx1101
+	data_t[3] = data_l | 0x09;  //en=0, rs=1 -> bxxxx1001
 	HAL_I2C_Master_Transmit(&hi2c1, SLAVE_ADDRESS_LCD, (uint8_t*) data_t, 4,
 			100);
 }
 
 void lcd_clear(void) {
-	lcd_send_cmd(0x80);
-	for (int i = 0; i < 70; i++) {
-		lcd_send_data(' ');
-	}
+	/* HD44780 "clear display": blanks all 80 DDRAM cells, so it works for
+	 * 16x2 and 20x4 modules alike (writing 70 spaces left the end of line 4
+	 * of a 20x4 untouched). The command needs up to 1.52 ms. */
+	lcd_send_cmd(0x01);
+	HAL_Delay(2);
 }
 
 void lcd_put_cur(int row, int col) {
@@ -47,6 +52,12 @@ void lcd_put_cur(int row, int col) {
 		break;
 	case 1:
 		col |= 0xC0;
+		break;
+	case 2: /* 20x4 only: row 3 starts at DDRAM 0x14 */
+		col += 0x94;
+		break;
+	case 3: /* 20x4 only: row 4 starts at DDRAM 0x54 */
+		col += 0xD4;
 		break;
 	}
 

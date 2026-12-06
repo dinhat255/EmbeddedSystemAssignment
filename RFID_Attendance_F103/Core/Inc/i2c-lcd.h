@@ -1,5 +1,6 @@
 /*
- * i2c-lcd.h
+ * i2c-lcd.h - LCD interface shared with the F407 project. The F103 Wokwi
+ * build implements it with a 4-bit GPIO HD44780 driver (i2c-lcd.c).
  */
 
 #ifndef INC_I2C_LCD_H_

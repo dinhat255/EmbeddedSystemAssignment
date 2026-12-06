@@ -1,30 +1,19 @@
+/* F407 application running through the F103/Wokwi hardware adapter. */
 #include "main.h"
 #include "defines.h"
+#include "app.h"
+#include "trace.h"
 #include "MFRC522.h"
 #include "lcd_util.h"
 #include "buzzer_util.h"
 #include <stdio.h>
-#include <string.h>
 
 I2C_HandleTypeDef hi2c1;
 SPI_HandleTypeDef hspi1;
 UART_HandleTypeDef huart1;
-
-static volatile uint8_t rx_byte;
-static volatile uint8_t rx_length;
-static volatile uint8_t line_ready;
-static char rx_line[MAX_RX_BUFFER_SIZE];
-static volatile uint8_t mode_button_pressed;
-
-static RFID_Mode rfid_mode = RFID_READ;
-static SERIAL_Status serial_status = SERIAL_PENDING;
-static uint32_t last_heartbeat;
-static uint32_t last_lcd_message;
-static uint32_t last_scan;
-static uint32_t last_card_seen;
-static uint8_t response_on_lcd;
-static char last_uid[12];
-static char current_uid[12];
+static uint8_t rx_byte;
+volatile uint32_t g_rc522_version;
+MFRC522_Diagnostics g_rc522_diag;
 
 static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
@@ -35,189 +24,85 @@ static void MX_USART1_UART_Init(void);
 static void soft_uart_init(void);
 static void soft_uart_receive(void);
 #endif
-static void update_leds(void);
-static void process_serial_line(char *line);
-static void accept_serial_byte(uint8_t value);
-
-void HAL_GPIO_EXTI_Callback(uint16_t pin)
-{
-  if (pin == GPIO_PIN_0) mode_button_pressed = 1;
+static void accept_serial_byte(uint8_t value) { app_uart_rx_isr(value); }
+void HAL_GPIO_EXTI_Callback(uint16_t pin) {
+  if (pin == GPIO_PIN_0) app_button_isr();
 #if WOKWI_SOFT_UART
   else if (pin == GPIO_PIN_10) soft_uart_receive();
 #endif
 }
-
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
-{
-  if (huart->Instance != USART1) return;
-  accept_serial_byte(rx_byte);
+void app_uart_start_rx(void) {
 #if !WOKWI_SOFT_UART
-  HAL_UART_Receive_IT(&huart1, (uint8_t *)&rx_byte, 1);
+  HAL_UART_Receive_IT(&huart1, &rx_byte, 1);
 #endif
 }
-
-static void accept_serial_byte(uint8_t value)
-{
-#if WOKWI_SOFT_UART
-  HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_3);
-#endif
-  if (value == '\n') {
-    if (!line_ready) {
-      rx_line[rx_length] = '\0';
-      line_ready = 1;
-    }
-    rx_length = 0;
-  } else if (!line_ready && value != '\r') {
-    if (rx_length < MAX_RX_BUFFER_SIZE - 1) {
-      rx_line[rx_length++] = (char)value;
-    } else {
-      rx_length = 0;
-    }
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart) {
+  if (uart->Instance == USART1) {
+    accept_serial_byte(rx_byte);
+    app_uart_start_rx();
   }
 }
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) {
+  if (uart->Instance == USART1) app_uart_start_rx();
+}
+/* Diagnostic printf goes to ITM, never into the attendance UART protocol. */
+int __io_putchar(int ch) { return (int)ITM_SendChar((uint32_t)ch); }
 
-void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
-{
-  if (huart->Instance == USART1) {
-#if !WOKWI_SOFT_UART
-    HAL_UART_Receive_IT(&huart1, (uint8_t *)&rx_byte, 1);
-#endif
+static void buzzer_pwm_init(void) {
+  GPIO_InitTypeDef gpio = {0};
+  uint32_t timer_clock = HAL_RCC_GetPCLK2Freq();
+  if ((RCC->CFGR & RCC_CFGR_PPRE2) != RCC_CFGR_PPRE2_DIV1) {
+    timer_clock *= 2U;
   }
+  __HAL_RCC_TIM1_CLK_ENABLE();
+  TIM1->CR1 = 0;
+  /* 300 kHz counter: all chosen tones use ARR/CCR below 256.
+     PSC=239 at 72 MHz also fits the current Wokwi timer model. */
+  TIM1->PSC = timer_clock / 300000U - 1U;
+  TIM1->ARR = 149U;
+  TIM1->CCR1 = 0;
+  TIM1->CCMR1 = TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1PE;
+  TIM1->CCER = TIM_CCER_CC1E;
+  TIM1->BDTR = TIM_BDTR_MOE;
+  TIM1->EGR = TIM_EGR_UG;
+  TIM1->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+  gpio.Pin = BUZZER_PIN;
+  gpio.Mode = GPIO_MODE_AF_PP;
+  gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(BUZZER_PORT, &gpio);
 }
 
-static void update_leds(void)
-{
-  const uint16_t pins = RFID_READ_LED_PIN | RFID_SAVE_LED_PIN |
-                        SERIAL_PENDING_LED_PIN | SERIAL_ERR_LED_PIN;
-  HAL_GPIO_WritePin(STM_LED_PORT, pins, GPIO_PIN_RESET);
-  if (serial_status == SERIAL_PENDING)
-    HAL_GPIO_WritePin(STM_LED_PORT, SERIAL_PENDING_LED_PIN, GPIO_PIN_SET);
-  else if (serial_status == SERIAL_ERR)
-    HAL_GPIO_WritePin(STM_LED_PORT, SERIAL_ERR_LED_PIN, GPIO_PIN_SET);
-  else
-    HAL_GPIO_WritePin(STM_LED_PORT,
-                      rfid_mode == RFID_READ ? RFID_READ_LED_PIN : RFID_SAVE_LED_PIN,
-                      GPIO_PIN_SET);
+void board_buzzer_write(uint8_t on) {
+  TIM1->CCR1 = on ? (TIM1->ARR + 1U) / 2U : 0U;
 }
 
-static void process_serial_line(char *line)
-{
-  if (strcmp(line, "H|STM32PY") == 0) {
-    last_heartbeat = HAL_GetTick();
-    if (serial_status != SERIAL_OK) {
-      serial_status = SERIAL_OK;
-      update_leds();
-      printRfidModeMessage(rfid_mode);
-      SerialOkBeep();
-    }
-    return;
-  }
-  if (serial_status != SERIAL_OK || line[1] != '|') return;
-
-  if (line[0] == 'R') {
-    if (strcmp(&line[2], "ERR") == 0) {
-      printUserNotFound();
-      UserNotFoundBeep();
-    } else {
-      printSerialReadResponse(&line[2]);
-      Beep();
-    }
-  } else if (line[0] == 'S') {
-    if (strcmp(&line[2], "OK") == 0) {
-      printSerialSavedUID(current_uid);
-      UserSavedBeep();
-    } else if (strcmp(&line[2], "DUP") == 0) {
-      printDuplicateSave();
-      UserNotFoundBeep();
-    } else {
-      printSavingWentWrong();
-    }
-  } else {
-    return;
-  }
-  response_on_lcd = 1;
-  last_lcd_message = HAL_GetTick();
+void board_buzzer_frequency(uint16_t hz) {
+  /* Called with the output muted, before starting a new pattern. */
+  TIM1->CCR1 = 0;
+  TIM1->ARR = 300000U / hz - 1U;
+  TIM1->EGR = TIM_EGR_UG;
 }
 
-int main(void)
-{
+int main(void) {
   HAL_Init();
   SystemClock_Config();
   MX_GPIO_Init();
+  buzzer_pwm_init();
   MX_I2C1_Init();
   MX_SPI1_Init();
   MX_USART1_UART_Init();
 #if WOKWI_SOFT_UART
   soft_uart_init();
 #endif
+  trace_init();
   MFRC522_Init();
+  g_rc522_version = MFRC522_ReadVersion();
+  MFRC522_Diagnose(&g_rc522_diag);
   lcd_init();
-  printSerialWaitingMessage();
-  update_leds();
-  HAL_UART_Transmit(&huart1, (uint8_t *)"BOOT\n", 5, 100);
-#if !WOKWI_SOFT_UART
-  HAL_UART_Receive_IT(&huart1, (uint8_t *)&rx_byte, 1);
-#endif
-
-  for (;;) {
-    if (line_ready) {
-      char line[MAX_RX_BUFFER_SIZE];
-      __disable_irq();
-      memcpy(line, rx_line, sizeof(line));
-      line_ready = 0;
-      __enable_irq();
-      process_serial_line(line);
-    }
-
-    if (mode_button_pressed) {
-      mode_button_pressed = 0;
-      if (serial_status == SERIAL_OK) {
-        rfid_mode = rfid_mode == RFID_READ ? RFID_SAVE : RFID_READ;
-        last_uid[0] = '\0';
-        update_leds();
-        printRfidModeMessage(rfid_mode);
-        response_on_lcd = 0;
-        Beep();
-      }
-    }
-
-    const uint32_t now = HAL_GetTick();
-    if (serial_status == SERIAL_OK && now - last_heartbeat > HEARTBEAT_TIMEOUT_MS) {
-      serial_status = SERIAL_ERR;
-      update_leds();
-      printSerialErrorMessage();
-      SerialErrBeep();
-    }
-    if (serial_status != SERIAL_OK) {
-      HAL_Delay(10);
-      continue;
-    }
-
-    if (response_on_lcd && now - last_lcd_message > LCD_MESSAGE_TIME_MS) {
-      printRfidModeMessage(rfid_mode);
-      response_on_lcd = 0;
-    }
-    if (now - last_scan < 100) continue;
-    last_scan = now;
-
-    uint8_t uid[5] = {0};
-    if (MFRC522_Check(uid) == MI_OK) {
-      char uid_text[12];
-      snprintf(uid_text, sizeof(uid_text), "%02X %02X %02X %02X",
-               uid[0], uid[1], uid[2], uid[3]);
-      last_card_seen = now;
-      if (strcmp(uid_text, last_uid) != 0) {
-        char request[16];
-        strcpy(last_uid, uid_text);
-        strcpy(current_uid, uid_text);
-        int count = snprintf(request, sizeof(request), "%c %s\n",
-                             rfid_mode == RFID_READ ? '0' : '1', uid_text);
-        HAL_UART_Transmit(&huart1, (uint8_t *)request, (uint16_t)count, 100);
-      }
-    } else if (now - last_card_seen > 500) {
-      last_uid[0] = '\0';
-    }
-  }
+  printWelcomeMessage();
+  HAL_Delay(2000);
+  sched_run();
+  for (;;) {}
 }
 
 static void SystemClock_Config(void)

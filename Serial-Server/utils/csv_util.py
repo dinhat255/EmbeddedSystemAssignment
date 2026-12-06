@@ -36,14 +36,14 @@ def fix_csv_if_broken():
     expected_columns = ["card_uid", "user_name", "user_id"]
 
     if not os.path.exists(PATH_DB) or os.stat(PATH_DB).st_size == 0:
-        print("CSV is empty or missing. Wait fot reinitializing.")
+        print("CSV is empty or missing. Wait for reinitializing.")
         Initialize_DB()
         return
 
     # try:
     #     df = pd.read_csv(PATH_DB, sep=",", engine="python")
     # except pd.errors.EmptyDataError:
-    #     print("CSV is empty. Wait fot reinitializing.")
+    #     print("CSV is empty. Wait for reinitializing.")
     #     Initialize_DB()
     #     return
 

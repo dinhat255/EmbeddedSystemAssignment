@@ -3,8 +3,15 @@
 #include <string.h>
 #include "main.h"
 #include "app.h"
+#include "app_config.h"
 #include "defines.h"
 #include "i2c-lcd.h"
+#include "buzzer_util.h"
+#ifndef BUZZ_OK_FIRST_MS
+#define BUZZ_OK_FIRST_MS 50U
+#define BUZZ_OK_GAP_MS 100U
+#define BUZZ_OK_LAST_MS 100U
+#endif
 
 extern char uart_out[256];
 extern char screen[2][17];
@@ -16,7 +23,7 @@ extern int card_present;
 static int failures, checks;
 static uint32_t now;
 
-#define LED(p) ((mock_gpiod.ODR & (p)) != 0)
+#define LED(p) ((STM_LED_PORT->ODR & (p)) != 0)
 #define BUZ    ((BUZZER_PORT->ODR & BUZZER_PIN) != 0)
 
 static void check(int ok, const char *what)
@@ -25,7 +32,7 @@ static void check(int ok, const char *what)
 	if (!ok) {
 		failures++;
 		printf("FAIL: %s | LCD[%s][%s] uart[%s] leds=%04lx\n", what, screen[0], screen[1],
-				uart_out, (unsigned long) mock_gpiod.ODR);
+				uart_out, (unsigned long) STM_LED_PORT->ODR);
 	}
 }
 
@@ -86,16 +93,23 @@ int main(void)
 	check(poll_blocked(), "no card polling while pending");
 	rx("X|whatever\n");
 	check(row(0, "Waiting for"), "non-heartbeat ignored while pending");
+	button();
+	check(row(0, "Waiting for") && LED(SERIAL_PENDING_LED_PIN) && !BUZ, "button ignored while pending");
 
-	/* 2. heartbeat -> OK, serial OK beep pattern 50 on / 100 off / 100 on */
+	/* 2. heartbeat -> OK (mode still READ), serial OK tone */
 	heartbeat();
 	check(row(0, "RFID Mode: READ") && row(1, "Put your card"), "OK shows READ mode");
 	check(LED(RFID_READ_LED_PIN) && !LED(SERIAL_PENDING_LED_PIN), "green LED in READ");
 	check(BUZ, "serial OK beep starts");
 	uint32_t b0 = now;
-	tick_until(b0 + 50);  check(!BUZ, "beep off after 50 ms");
-	tick_until(b0 + 150); check(BUZ, "second beep after 100 ms off");
-	tick_until(b0 + 250); check(!BUZ, "serial OK pattern done");
+#ifdef BUZZ_SINGLE_SUCCESS
+    tick_until(b0 + 170); check(BUZ, "connection tone remains on before 180 ms");
+    tick_until(b0 + 180); check(!BUZ, "connection tone ends at 180 ms");
+#else
+	tick_until(b0 + BUZZ_OK_FIRST_MS); check(!BUZ, "first beep ends");
+	tick_until(b0 + BUZZ_OK_FIRST_MS + BUZZ_OK_GAP_MS); check(BUZ, "second beep after gap");
+	tick_until(b0 + BUZZ_OK_FIRST_MS + BUZZ_OK_GAP_MS + BUZZ_OK_LAST_MS); check(!BUZ, "serial OK pattern done");
+#endif
 
 	/* 3. card in READ mode, duplicate filter */
 	uart_out[0] = 0;
@@ -107,14 +121,14 @@ int main(void)
 
 	/* 4. server responses, 3 s message time */
 	heartbeat();
-	rx("R|Nhat-1\n");
-	check(row(0, "Nhat") && row(1, "1"), "R|name-id shown on two lines");
+	rx("R|Nguyen Minh Nhat-2319001\n");
+	check(row(0, "Nguyen Minh Nhat") && row(1, "2319001"), "R|name-id shown on two lines");
 	check(BUZ, "beep on read response");
 	uint32_t shown = now;
 	tick_until(shown + 2000);
 	heartbeat();
 	tick_until(shown + 3000);
-	check(row(0, "Nhat"), "message kept for 3 s");
+	check(row(0, "Nguyen Minh Nhat"), "message kept for 3 s");
 	tick_until(shown + 3020);
 	check(row(0, "RFID Mode: READ"), "mode message back after 3 s");
 	rx("R|ERR\n");
@@ -140,8 +154,15 @@ int main(void)
 	check(row(0, "Provided UID") && row(1, "Already saved!"), "S|DUP");
 	rx("S|ERR\n");
 	check(row(0, "Something went"), "S|ERR");
-	now += 300;
-	button();
+#ifdef APP_BUTTON_COOLDOWN_MS
+    now += 250;
+    button();
+    check(LED(RFID_SAVE_LED_PIN) && !LED(RFID_READ_LED_PIN), "rapid repeat at 300 ms is ignored");
+    now += 200;
+#else
+    now += 300;
+#endif
+    button();
 	check(row(0, "RFID Mode: READ"), "button back to READ after debounce");
 
 	/* 6. UART line assembly: overflow hands over 31 characters */
@@ -164,7 +185,7 @@ int main(void)
 	tick_until(now + 300);
 	check(LED(SERIAL_ERR_LED_PIN) != red, "red LED blinks every 300 ms");
 	heartbeat();
-	rx("R|Nhat-1\n");
+	rx("R|Nguyen Minh Nhat-2319001\n");
 	button();
 	check(row(0, "Serial FAILED"), "error state is final until reset");
 	check(poll_blocked(), "no card polling in error");
@@ -176,6 +197,58 @@ int main(void)
 	check(row(0, "Waiting for") && screen[1][15] == '0', "countdown reaches 0");
 	tick_until(s + 10000);
 	check(row(0, "Serial FAILED"), "error after 10 s without heartbeat");
+
+#ifdef BUZZ_PRESERVE_LATE_STEPS
+    /* Drain application notifications before isolated buzzer checks. */
+    for (unsigned i = 0; i < 20; ++i) buzzer_update(now + (i + 1) * 1000U);
+    extern uint16_t mock_buzzer_hz;
+#ifdef BUZZ_LONG_SUCCESS
+    buzzer_play(BUZZ_BEEP, 0);
+    check(BUZ, "registered card starts long tone");
+    buzzer_update(BUZZ_LONG_MS - 1); check(BUZ, "registered card tone still on");
+    buzzer_update(BUZZ_LONG_MS); check(!BUZ, "registered card tone ends");
+    buzzer_update(BUZZ_LONG_MS + 900); check(!BUZ, "registered card has one tone");
+    const buzzer_pattern_t single[] = {BUZZ_BUTTON, BUZZ_SAVED, BUZZ_SERIAL_OK};
+#else
+    const buzzer_pattern_t single[] = {BUZZ_BEEP, BUZZ_BUTTON, BUZZ_SAVED, BUZZ_SERIAL_OK};
+#endif
+    for (unsigned i = 0; i < sizeof(single)/sizeof(single[0]); ++i) {
+        buzzer_play(single[i], 0);
+        check(BUZ && mock_buzzer_hz == 3000, "success starts high tone");
+        buzzer_update(179); check(BUZ, "success lasts 180 ms");
+        buzzer_update(180); check(!BUZ, "success ends after one tone");
+        buzzer_update(900); check(!BUZ, "success has no extra tones");
+    }
+    const buzzer_pattern_t triple[] = {BUZZ_SERIAL_ERR, BUZZ_NOT_FOUND, BUZZ_DUPLICATE};
+    for (unsigned i = 0; i < sizeof(triple)/sizeof(triple[0]); ++i) {
+        buzzer_play(triple[i], 0);
+        check(BUZ && mock_buzzer_hz == 3000, "alert starts high tone");
+        for (unsigned step = 1; step <= 5; ++step) {
+            buzzer_update(step * 180);
+            check(BUZ == (step < 5 && step % 2 == 0), "alert has three 180 ms tones with gaps");
+        }
+    }
+    buzzer_play(BUZZ_NOT_FOUND, 1000);
+    buzzer_update(1600); check(!BUZ, "late poll preserves first gap");
+    buzzer_update(1779); check(!BUZ, "late gap lasts full 180 ms");
+    buzzer_update(1780); check(BUZ, "late second tone is preserved");
+    buzzer_update(1960); check(!BUZ, "late second tone ends");
+    buzzer_update(2140); check(BUZ, "late third tone is preserved");
+    buzzer_update(2320); check(!BUZ, "late triple alert finishes");
+    buzzer_play(BUZZ_BUTTON, 0xfffffff0U); /* short single tone */
+    buzzer_update((uint32_t)(0xfffffff0U + BUZZ_SHORT_MS));
+    check(!BUZ, "beep ends across tick wrap");
+    buzzer_play(BUZZ_NOT_FOUND, 1000);
+    buzzer_update(1180);
+    buzzer_update(1360);
+    buzzer_play(BUZZ_BUTTON, 1400);
+    buzzer_update(1540); check(!BUZ, "button cannot truncate alert into a single tone");
+    buzzer_update(1720); check(BUZ, "third alert tone survives a button event");
+    buzzer_update(1900); check(!BUZ, "third alert tone completes");
+    buzzer_update(2079); check(!BUZ, "queued button waits for separator gap");
+    buzzer_update(2080); check(BUZ, "queued button plays after complete alert");
+    buzzer_update(2260); check(!BUZ, "queued button finishes after 180 ms");
+#endif
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

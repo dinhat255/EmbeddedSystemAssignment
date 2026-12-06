@@ -154,8 +154,15 @@ static void rfid_task(void *argument)
 		vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_RFID_PERIOD_MS));
 		ideal_us += APP_RFID_PERIOD_MS * 1000U;
 		uint32_t now_us = trace_now_us();
-		trace_stat_add_value(&stat_rfid_late, now_us - ideal_us);
-		if ((int32_t) (now_us - ideal_us) >= (int32_t) (APP_RFID_PERIOD_MS * 1000U)) {
+		int32_t late_us = (int32_t) (now_us - ideal_us);
+		if (late_us < 0) {
+			/* The anchor wake-up was itself late: move the grid to this
+			   earlier wake-up so lateness is never negative. */
+			ideal_us = now_us;
+			late_us = 0;
+		}
+		trace_stat_add_value(&stat_rfid_late, (uint32_t) late_us);
+		if (late_us >= (int32_t) (APP_RFID_PERIOD_MS * 1000U)) {
 			ideal_us = now_us; /* fell a whole period behind: restart the grid */
 		}
 

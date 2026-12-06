@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include "app.h"
 #include "app_config.h"
+#include "buzzer_util.h"
 #include "lcd_util.h"
 #include "MFRC522.h"
 #include "trace.h"
@@ -69,6 +70,20 @@ static uint8_t uart_rx_byte;
 
 /* RC522 VersionReg read at start-up (see MFRC522.h). Watch with Live Expressions. */
 volatile uint32_t g_rc522_version;
+volatile uint32_t g_rc522_spi_errors;
+volatile uint32_t g_rc522_spi_status;
+volatile uint32_t g_rc522_spi_hal_error;
+MFRC522_Diagnostics g_rc522_diag;
+
+/* Buzzer adapter for buzzer_util.c: active buzzer TMB12A03 on PD6. */
+void board_buzzer_write(uint8_t on) {
+	HAL_GPIO_WritePin(BUZZER_OUTPUT_GPIO_Port, BUZZER_OUTPUT_Pin,
+			on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+void board_buzzer_frequency(uint16_t hz) {
+	(void) hz; /* an active buzzer has its own fixed pitch */
+}
 
 void app_uart_start_rx(void) {
 	HAL_UART_Receive_IT(&huart2, &uart_rx_byte, 1);
@@ -147,6 +162,7 @@ int main(void) {
 
 	MFRC522_Init();
 	g_rc522_version = MFRC522_ReadVersion();
+	MFRC522_Diagnose(&g_rc522_diag);
 	lcd_init();
 	printWelcomeMessage();
 	HAL_Delay(2000);
@@ -358,7 +374,8 @@ static void MX_GPIO_Init(void) {
 	__HAL_RCC_GPIOD_CLK_ENABLE();
 
 	/*Configure GPIO pin Output Level */
-	HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_RESET);
+	/* Keep the unused onboard accelerometer deselected. */
+	HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);
 
 	/*Configure GPIO pin Output Level */
 	HAL_GPIO_WritePin(OTG_FS_PowerSwitchOn_GPIO_Port, OTG_FS_PowerSwitchOn_Pin,

@@ -53,16 +53,16 @@ COMMUNICATION PROTOCOL:
                 Types:
                     For Read:
                         ERR: User not found
-                        {USER_INFO}: Found user inormaion (e.g. "Nhat-1")
+                        {USER_INFO}: Found user information (e.g. "Nguyen Minh Nhat-2319001")
                             
                     For Save: 
                         ERR: Saving failed
                         DUP: Duplicate. UID already saved
                         OK: UID saved to database
         Examples: 
-            "H|STM32PY" (Auth code to keep serial connectino)
+            "H|STM32PY" (Auth code to keep serial connection)
             
-            "R|Nhat-1" (UID information response)
+            "R|Nguyen Minh Nhat-2319001" (UID information response)
             "R|ERR" (UID not found)
             
             "S|ERR" Saving failed
@@ -80,7 +80,7 @@ COMMUNICATION PROTOCOL:
                     0: Read (to read UID and send response of user information)
                     1: Save (to save UID to database)
             UID: 
-                Definiton:
+                Definition:
                     4 byte UID information from RFID card
                     
         Examples:
