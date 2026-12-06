@@ -241,8 +241,8 @@ Bảng tổng hợp cho báo cáo:
 
 | Chỉ số                                | Superloop     | FreeRTOS      |
 | ------------------------------------- | ------------- | ------------- |
-| Flash (text)                          | 29,212 B      | 39,856 B      |
-| RAM (data + bss)                      | 2,832 B       | 15,584 B      |
+| Flash (text)                          | 29,812 B      | 40,056 B      |
+| RAM (data + bss)                      | 2,872 B       | 15,280 B      |
 | CPU bận (%)                           |               |               |
 | `resp_lcd` avg / max (µs)             |               |               |
 | `card_uart` avg / max (µs)            |               |               |

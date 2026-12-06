@@ -1,5 +1,5 @@
 /*
- * i2c-lcd.h
+ * i2c-lcd.h - HD44780 + PCF8574 I2C LCD driver (see i2c-lcd.c for credits).
  */
 
 #ifndef INC_I2C_LCD_H_
@@ -15,7 +15,7 @@ void lcd_send_data (char data);  // send data to the lcd
 
 void lcd_send_string (char *str);  // send string to the lcd
 
-void lcd_put_cur(int row, int col);  // put cursor at the entered position row (0 or 1), col (0-15);
+void lcd_put_cur(int row, int col);  // put cursor at row (0-1, or 0-3 on a 20x4), col (0-19)
 
 void lcd_clear (void);
 

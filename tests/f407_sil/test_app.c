@@ -93,8 +93,10 @@ int main(void)
 	check(poll_blocked(), "no card polling while pending");
 	rx("X|whatever\n");
 	check(row(0, "Waiting for"), "non-heartbeat ignored while pending");
+	button();
+	check(row(0, "Waiting for") && LED(SERIAL_PENDING_LED_PIN) && !BUZ, "button ignored while pending");
 
-	/* 2. heartbeat -> OK, serial OK beep pattern 50 on / 100 off / 100 on */
+	/* 2. heartbeat -> OK (mode still READ), serial OK tone */
 	heartbeat();
 	check(row(0, "RFID Mode: READ") && row(1, "Put your card"), "OK shows READ mode");
 	check(LED(RFID_READ_LED_PIN) && !LED(SERIAL_PENDING_LED_PIN), "green LED in READ");

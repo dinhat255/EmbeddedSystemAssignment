@@ -64,8 +64,8 @@ Flash and RAM of the two builds (STM32CubeIDE 1.7.0, GCC 9-2020-q2, `-O0`):
 
 | Build | text | data | bss |
 |---|---|---|---|
-| Super loop | 29,212 B | 120 B | 2,712 B |
-| FreeRTOS | 39,432 B | 128 B | 15,112 B (12 KB kernel heap) |
+| Super loop | 29,812 B | 120 B | 2,752 B |
+| FreeRTOS | 40,056 B | 128 B | 15,152 B (12 KB kernel heap) |
 
 ### Host test
 
@@ -153,6 +153,10 @@ Register values and command sequences follow the public specifications:
 ### FreeRTOS
 
 `RFID_Attendance_F407/Middlewares/Third_Party/FreeRTOS/Source` contains the unmodified files of the FreeRTOS kernel V11.1.0 that the F407 build uses (`tasks.c`, `queue.c`, `list.c`, `heap_4.c`, the GCC ARM_CM4F port and the headers), from <https://github.com/FreeRTOS/FreeRTOS-Kernel>. Copyright Amazon.com, Inc. or its affiliates, MIT license; see `LICENSE.md` in that folder.
+
+### I2C LCD driver
+
+`RFID_Attendance_F407/Core/Src/i2c-lcd.c` and `Core/Inc/i2c-lcd.h` are based on the STM32 HAL I2C LCD (HD44780 + PCF8574) example published by ControllersTech (<https://controllerstech.com>). This project changed `lcd_clear()` to use the HD44780 clear command and extended `lcd_put_cur()` to rows 3 and 4 of a 20x4 display. The F103 build keeps the same function names but uses its own 4-bit GPIO driver for Wokwi.
 
 ### STMicroelectronics
 
