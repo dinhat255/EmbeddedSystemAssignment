@@ -60,6 +60,14 @@ LED đỏ nhấp nháy 300 ms nên trong `lcd_04_…_board.jpg` và `lcd_15_…_
 
 `lcd_01_boot_screen_board.jpg` chưa có LED nào sáng (đang khởi động). Các đèn đỏ ở gần cổng USB, trên RC522 và trên HW-044 là đèn nguồn/ST-LINK, không phải LED trạng thái.
 
+## Chạy test trên PC
+
+| File | Nội dung |
+|---|---|
+| `test_01_sil_f407_part1.png`, `test_01_sil_f407_part2.png`, `test_01_sil_f407_part3.png` | Test SIL bản F407, in từng check `PASS` đến `86 checks, 0 failures` (ba ảnh nối tiếp) |
+| `test_01_sil_summary_both_boards.png` | Dòng tổng của test SIL: F407 86 check, F103 84 check, 0 lỗi |
+| `test_02_server_run.png` | Unit test Serial-Server: 13 test, OK |
+
 ## Số đo Super-loop vs FreeRTOS (Live Expressions)
 
 | File | Bản | Đọc gì |
@@ -74,4 +82,4 @@ Mỗi ảnh có thêm bản `_marked.png`: khoanh đỏ các dòng dùng trong b
 
 Ảnh super-loop là khung hình cắt từ video quay màn hình (`Recording 2026-12-06 115858.mp4`, `120515.mp4`). Ở bản này Live Expressions đọc RAM chập chờn và hiện 0 ở một số ô, nên mỗi ảnh được chọn sao cho trọn nhóm số cần đọc.
 
-Hai màn hình `Something went / wrong on Save!` (`S|ERR`) và `Wrong message / Format` không tạo được với server thật, vì server không gửi hai phản hồi đó. Chúng được kiểm tra trong test SIL (`tests/f407_sil`).
+Hai màn hình `Something went / wrong on Save!` (`S|ERR`) và `Wrong message / Format` không tạo được với server thật, vì server không gửi hai phản hồi đó. Chúng được kiểm tra trong test SIL (`tests/f407_sil`, log ở `docs/test_logs/sil_f407.txt`).

@@ -1,0 +1,90 @@
+# SIL test, f407 - 06/12/2026 18:27 - python tests/f407_sil/run_sil.py --board f407
+
+Testing F407 application with mocked peripherals
+PASS: pending screen shows 9
+PASS: orange LED while pending
+PASS: countdown 8 after 1 s
+PASS: no card polling while pending
+PASS: non-heartbeat ignored while pending
+PASS: button ignored while pending
+PASS: OK shows READ mode
+PASS: green LED in READ
+PASS: serial OK beep starts
+PASS: connection tone remains on before 180 ms
+PASS: connection tone ends at 180 ms
+PASS: READ card sent with newline
+PASS: same card not sent twice
+PASS: R|name-id shown on two lines
+PASS: beep on read response
+PASS: message kept for 3 s
+PASS: mode message back after 3 s
+PASS: R|ERR
+PASS: R| without dash
+PASS: unknown code ignored
+PASS: button -> SAVE
+PASS: second press within 200 ms ignored
+PASS: same card sent again after mode change, SAVE prefix
+PASS: S|OK shows scanned UID
+PASS: S|DUP
+PASS: S|ERR
+PASS: button back to READ after debounce
+PASS: full buffer -> one 31-char line
+PASS: no error at exactly 6 s
+PASS: error after 6 s without heartbeat
+PASS: red LED on error
+PASS: red LED blinks every 300 ms
+PASS: error state is final until reset
+PASS: no card polling in error
+PASS: countdown reaches 0
+PASS: error after 10 s without heartbeat
+PASS: boot screen centred on rows 0, 1 and 3 of the 20x4 LCD
+PASS: 20-character name shown in full on one row
+PASS: rows 2 and 3 stay blank after a server response
+PASS: registered card starts long tone
+PASS: registered card tone still on
+PASS: registered card tone ends
+PASS: registered card has one tone
+PASS: success starts high tone
+PASS: success lasts 180 ms
+PASS: success ends after one tone
+PASS: success has no extra tones
+PASS: success starts high tone
+PASS: success lasts 180 ms
+PASS: success ends after one tone
+PASS: success has no extra tones
+PASS: success starts high tone
+PASS: success lasts 180 ms
+PASS: success ends after one tone
+PASS: success has no extra tones
+PASS: alert starts high tone
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert starts high tone
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert starts high tone
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: alert has three 180 ms tones with gaps
+PASS: late poll preserves first gap
+PASS: late gap lasts full 180 ms
+PASS: late second tone is preserved
+PASS: late second tone ends
+PASS: late third tone is preserved
+PASS: late triple alert finishes
+PASS: beep ends across tick wrap
+PASS: button cannot truncate alert into a single tone
+PASS: third alert tone survives a button event
+PASS: third alert tone completes
+PASS: queued button waits for separator gap
+PASS: queued button plays after complete alert
+PASS: queued button finishes after 180 ms
+86 checks, 0 failures
